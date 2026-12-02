@@ -4,9 +4,9 @@
   const SplitTrack = (global.SplitTrack = global.SplitTrack || {});
 
   /**
-   * Player encapsulates the top-down 2D racing car: smooth steering physics,
-   * split-track curve alignment, road-boundary clamping, acceleration feel,
-   * engine animation, and reusable update(dt) / draw(ctx) methods.
+   * Player encapsulates the top-down 2D racing car, steering physics,
+   * left/right track selection, decision-point route locking, curve following,
+   * and reusable update(dt) / draw(ctx) methods.
    */
   class Player {
     constructor(track) {
@@ -17,15 +17,20 @@
       this.y = 0;
       this.baseY = 0;
 
-      // Active branch alignment ('main' when unified, 'left' or 'right' when split)
-      this.activeBranch = 'main';
+      // Track branch & route selection state
+      this.activeBranch = 'main'; // 'main' | 'left' | 'right'
+      this.selectedRoute = 'left'; // 'left' | 'right'
+      this.routeLocked = false;
+      this.blockedSwitchTimer = 0;
+      this._routeGlideActive = false;
+
       this._prevLeftCenterX = null;
       this._prevRightCenterX = null;
 
       // Smooth steering & acceleration physics
       this.vx = 0;
       this.maxSteerSpeed = 430;
-      this.steerAcceleration = 2400;
+      this.steerAcceleration = 2500;
       this.steerDamping = 10.5;
       this.tiltAngle = 0;
       this.maxTiltAngle = 0.14;
@@ -50,17 +55,66 @@
       this.baseY = this.track.height - this.height - 46;
       this.y = this.baseY;
       const carCenterY = this.y + this.height * 0.5;
-      const bounds = this.track.getRoadBounds(carCenterY, 'left');
+      const splitCtx = this.track.getSplitContext(carCenterY);
 
-      this.activeBranch = bounds.isSplit ? 'left' : 'main';
+      this.selectedRoute = 'left';
+      this.routeLocked = splitCtx.isSplit;
+      this.activeBranch = splitCtx.isSplit ? this.selectedRoute : 'main';
+      this.blockedSwitchTimer = 0;
+      this._routeGlideActive = false;
+
+      const bounds = this.track.getRoadBounds(
+        carCenterY,
+        this.activeBranch === 'main' ? null : this.activeBranch
+      );
       this.x = bounds.centerX - this.width * 0.5;
-      this._prevLeftCenterX = bounds.slice.leftCenterX;
-      this._prevRightCenterX = bounds.slice.rightCenterX;
+      this._prevLeftCenterX = splitCtx.slice.leftCenterX;
+      this._prevRightCenterX = splitCtx.slice.rightCenterX;
 
       this.vx = 0;
       this.tiltAngle = 0;
       this.accelerationLevel = 0;
       this.clearInputs();
+    }
+
+    /**
+     * Requests a left or right track selection before the decision point passes.
+     * Prevents invalid route switching once locked or when arguments are invalid.
+     * @param {'left'|'right'} route
+     * @returns {boolean} Whether the route selection succeeded
+     */
+    selectRoute(route) {
+      if (route !== 'left' && route !== 'right') {
+        return false;
+      }
+
+      const carCenterY = this.y + this.height * 0.5;
+      const splitCtx = this.track.getSplitContext(carCenterY);
+
+      if (this.routeLocked || splitCtx.isSplit) {
+        this.blockedSwitchTimer = 0.35;
+        return false;
+      }
+
+      this.selectedRoute = route;
+      this._routeGlideActive = true;
+      return true;
+    }
+
+    /**
+     * Returns current branch detection and route locking status.
+     */
+    getRouteStatus() {
+      const carCenterY = this.y + this.height * 0.5;
+      const splitCtx = this.track.getSplitContext(carCenterY);
+      return {
+        currentBranch: this.activeBranch,
+        selectedRoute: this.selectedRoute,
+        routeLocked: this.routeLocked,
+        isSplit: splitCtx.isSplit,
+        distanceToSplit: splitCtx.distanceToSplit,
+        distanceToMerge: splitCtx.distanceToMerge,
+      };
     }
 
     /**
@@ -84,25 +138,73 @@
     }
 
     /**
-     * Reusable per-frame player update with split-branch alignment and clamping.
+     * Reusable per-frame player update with route selection, decision-point
+     * locking, smooth branch transitions, and road-boundary clamping.
      * @param {number} dt Delta time in seconds
      * @param {{allowControl?: boolean, speedRatio?: number}} [options]
      */
     update(dt, options = {}) {
       this._animClock += dt;
+      if (this.blockedSwitchTimer > 0) {
+        this.blockedSwitchTimer = Math.max(0, this.blockedSwitchTimer - dt);
+      }
 
       const allowControl = options.allowControl !== false;
+      const carCenterY = this.y + this.height * 0.5;
+      const splitCtx = this.track.getSplitContext(carCenterY);
+      const probeSlice = splitCtx.slice;
+
+      // Detect and lock/unlock branch as decision point and merge pass
+      if (splitCtx.isSplit) {
+        if (!this.routeLocked) {
+          this.routeLocked = true;
+          this.activeBranch = this.selectedRoute;
+          this._routeGlideActive = false;
+        }
+      } else {
+        if (this.routeLocked) {
+          this.routeLocked = false;
+        }
+        this.activeBranch = 'main';
+      }
+
       const steerDir = allowControl
         ? (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0)
         : 0;
 
-      // Horizontal acceleration & smooth damping
+      if (allowControl && steerDir !== 0) {
+        this._routeGlideActive = false;
+        if (!this.routeLocked) {
+          this.selectedRoute = steerDir < 0 ? 'left' : 'right';
+        }
+      }
+
+      // Compute horizontal velocity from manual steering, route glide, or pre-split guide
       if (steerDir !== 0) {
         this.vx += steerDir * this.steerAcceleration * dt;
         this.vx = Math.max(
           -this.maxSteerSpeed,
           Math.min(this.maxSteerSpeed, this.vx)
         );
+      } else if (allowControl && !this.routeLocked && this._routeGlideActive) {
+        const targetCenter =
+          this.selectedRoute === 'left'
+            ? probeSlice.leftCenterX
+            : probeSlice.rightCenterX;
+        const targetX = targetCenter - this.width * 0.5;
+        const dx = targetX - this.x;
+
+        if (Math.abs(dx) <= 4) {
+          this.x = targetX;
+          this.vx = 0;
+          this._routeGlideActive = false;
+        } else {
+          const desiredVx = Math.max(
+            -this.maxSteerSpeed,
+            Math.min(this.maxSteerSpeed, dx * 7.5)
+          );
+          this.vx += (desiredVx - this.vx) * Math.min(1, dt * 16);
+        }
       } else {
         const decay = Math.exp(-this.steerDamping * dt);
         this.vx *= decay;
@@ -111,18 +213,7 @@
         }
       }
 
-      const carCenterY = this.y + this.height * 0.5;
-      const probeSlice = this.track.getSliceAtScreenY(carCenterY);
-
-      if (probeSlice.halfGap <= 2) {
-        this.activeBranch = 'main';
-      } else if (this.activeBranch === 'main') {
-        const carCenterX = this.x + this.width * 0.5;
-        this.activeBranch =
-          carCenterX < probeSlice.centerX ? 'left' : 'right';
-      }
-
-      // Apply continuous lateral road curve displacement so the car stays aligned
+      // Apply continuous lateral road curve displacement so the car follows its branch
       if (this._prevLeftCenterX !== null && this._prevRightCenterX !== null) {
         if (this.activeBranch === 'left') {
           this.x += probeSlice.leftCenterX - this._prevLeftCenterX;
@@ -135,7 +226,23 @@
 
       this.x += this.vx * dt;
 
-      // Clamp strictly within valid unified or branch road boundaries
+      // Pre-split smooth alignment before the fork apex hits the car
+      if (!splitCtx.isSplit && splitCtx.distanceToSplit <= 150) {
+        const safeInset = this.track.curbWidth + 10;
+        if (this.selectedRoute === 'left') {
+          const limitRight = probeSlice.centerX - safeInset - this.width;
+          if (this.x > limitRight) {
+            this.x += (limitRight - this.x) * Math.min(1, dt * 10);
+          }
+        } else {
+          const limitLeft = probeSlice.centerX + safeInset;
+          if (this.x < limitLeft) {
+            this.x += (limitLeft - this.x) * Math.min(1, dt * 10);
+          }
+        }
+      }
+
+      // Clamp strictly within valid unified or locked branch boundaries
       const bounds = this.track.getRoadBounds(
         carCenterY,
         this.activeBranch === 'main' ? null : this.activeBranch
@@ -150,6 +257,16 @@
         this.x = maxCarX;
         if (this.vx > 0) {
           this.vx = 0;
+        }
+      }
+
+      // Sync selectedRoute with car side when steering freely across MAIN center
+      if (!this.routeLocked && steerDir === 0 && !this._routeGlideActive) {
+        const carCenterX = this.x + this.width * 0.5;
+        if (carCenterX < probeSlice.centerX - 10) {
+          this.selectedRoute = 'left';
+        } else if (carCenterX > probeSlice.centerX + 10) {
+          this.selectedRoute = 'right';
         }
       }
 
@@ -186,7 +303,7 @@
 
     /**
      * Reusable Canvas draw method rendering the top-down 2D racing car
-     * with banking tilt, wheels, cockpit, lighting, and engine animation.
+     * with banking tilt, route indicator accent, wheels, and engine animation.
      * @param {CanvasRenderingContext2D} ctx
      */
     draw(ctx) {
@@ -199,10 +316,21 @@
       const flamePulse = 0.5 + 0.5 * Math.sin(this._animClock * 28);
       const cx = this.x + halfW;
       const cy = this.y + halfH + engineVibY;
+      const routeColor =
+        this.selectedRoute === 'right' ? '#ff4d6d' : '#00e5ff';
 
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(this.tiltAngle);
+
+      // Brief warning halo if an invalid switch was blocked while locked
+      if (this.blockedSwitchTimer > 0) {
+        const alpha = Math.min(1, this.blockedSwitchTimer * 2.5);
+        ctx.strokeStyle = `rgba(255, 183, 3, ${alpha})`;
+        ctx.lineWidth = 3;
+        this._roundRect(ctx, -halfW - 8, -halfH - 8, w + 16, h + 16, 14);
+        ctx.stroke();
+      }
 
       // Headlight road cones
       const beamAlpha = 0.16 + this.accelerationLevel * 0.08;
@@ -217,6 +345,15 @@
       ctx.lineTo(halfW - 6, -halfH + 3);
       ctx.closePath();
       ctx.fill();
+
+      // Forward route indicator chevron just ahead of the nose
+      ctx.strokeStyle = routeColor;
+      ctx.lineWidth = this.routeLocked ? 3 : 2;
+      ctx.beginPath();
+      ctx.moveTo(-10, -halfH - 12);
+      ctx.lineTo(0, -halfH - 21);
+      ctx.lineTo(10, -halfH - 12);
+      ctx.stroke();
 
       // Ground contact shadow
       ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
@@ -260,8 +397,11 @@
         ctx.fill();
       });
 
-      // Neon chassis underglow
-      ctx.shadowColor = 'rgba(0, 229, 255, 0.6)';
+      // Route-tinted neon chassis underglow
+      ctx.shadowColor =
+        this.selectedRoute === 'right'
+          ? 'rgba(255, 77, 109, 0.65)'
+          : 'rgba(0, 229, 255, 0.65)';
       ctx.shadowBlur = 14 + this.accelerationLevel * 10;
 
       // Sculpted metallic body shell
@@ -315,13 +455,13 @@
       ctx.closePath();
       ctx.fill();
 
-      // Rear wing / spoiler
+      // Rear wing / spoiler with route-colored endplates
       ctx.fillStyle = '#0f172a';
       this._roundRect(ctx, -halfW + 2, halfH - 12, w - 4, 7, 2);
       ctx.fill();
-      ctx.fillStyle = '#00e5ff';
-      ctx.fillRect(-halfW + 2, halfH - 12, 3, 7);
-      ctx.fillRect(halfW - 5, halfH - 12, 3, 7);
+      ctx.fillStyle = routeColor;
+      ctx.fillRect(-halfW + 2, halfH - 12, 4, 7);
+      ctx.fillRect(halfW - 6, halfH - 12, 4, 7);
 
       // Headlights
       ctx.fillStyle = '#f0f9ff';

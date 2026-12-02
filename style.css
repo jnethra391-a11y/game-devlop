@@ -269,6 +269,102 @@ body {
   border-color: var(--accent-amber);
 }
 
+/* Interactive Track Selection Bar */
+.route-hud-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(9, 14, 26, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  backdrop-filter: blur(6px);
+}
+
+.route-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.8);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.route-pill kbd {
+  padding: 1px 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  font-size: 0.62rem;
+  color: inherit;
+}
+
+.route-pill--left.is-selected {
+  border-color: var(--accent-cyan);
+  background: rgba(0, 229, 255, 0.2);
+  color: var(--accent-cyan);
+}
+
+.route-pill--right.is-selected {
+  border-color: var(--accent-coral);
+  background: rgba(255, 77, 109, 0.2);
+  color: var(--accent-coral);
+}
+
+.route-pill.is-locked:not(.is-selected) {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.route-lock-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 183, 3, 0.14);
+  border: 1px solid rgba(255, 183, 3, 0.38);
+  color: var(--accent-amber);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.route-lock-chip.is-locked {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: var(--text-primary);
+}
+
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+  .route-pill kbd {
+    display: none;
+  }
+
+  .route-hud-bar {
+    top: 8px;
+    gap: 5px;
+    padding: 4px 6px;
+  }
+
+  .route-pill {
+    padding: 5px 9px;
+    font-size: 0.66rem;
+  }
+}
+
 /* State Overlays */
 .overlay {
   position: absolute;

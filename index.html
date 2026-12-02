@@ -42,6 +42,11 @@
             <span class="hud-label">LEVEL</span>
             <span id="hud-level" class="hud-value hud-value--amber">LVL 01 // NEON BAY</span>
           </div>
+
+          <div class="hud-cell">
+            <span class="hud-label">ROUTE</span>
+            <span id="hud-route" class="hud-value hud-value--cyan">LEFT · OPEN</span>
+          </div>
         </div>
 
         <div class="hud-group hud-group--resources">
@@ -86,6 +91,17 @@
       <div id="stage-frame" class="stage-frame">
         <div id="canvas-viewport" class="canvas-viewport">
           <canvas id="game-canvas" width="960" height="600"></canvas>
+
+          <!-- Interactive Track Selection Bar (visible during PLAYING) -->
+          <div id="route-hud-bar" class="route-hud-bar is-hidden" aria-label="Track Selection">
+            <button id="route-left-btn" class="route-pill route-pill--left is-selected" type="button">
+              ◀ LEFT <kbd>Q</kbd>
+            </button>
+            <span id="route-lock-chip" class="route-lock-chip">CHOOSE</span>
+            <button id="route-right-btn" class="route-pill route-pill--right" type="button">
+              <kbd>E</kbd> RIGHT ▶
+            </button>
+          </div>
 
           <!-- Mobile Touch Controls (shown on touch/mobile screens during PLAYING) -->
           <div id="touch-controls" class="touch-controls is-hidden" aria-label="Touch Controls">
@@ -265,14 +281,15 @@
       <footer id="control-bar" class="control-bar" aria-label="Controls">
         <div class="control-list control-list--desktop">
           <span class="control-item"><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> Steer</span>
-          <span class="control-item"><kbd>SPACE</kbd> Start / Boost</span>
+          <span class="control-item"><kbd>Q</kbd> <kbd>E</kbd> Select Track</span>
+          <span class="control-item"><kbd>SPACE</kbd> Boost</span>
           <span class="control-item"><kbd>P</kbd> Pause</span>
           <span class="control-item"><kbd>M</kbd> Mute</span>
         </div>
         <div class="control-list control-list--mobile">
-          <span class="control-item"><strong>TAP LEFT / RIGHT</strong> Steer</span>
-          <span class="control-item"><strong>HOLD</strong> Boost</span>
-          <span class="control-item"><strong>PAUSE</strong> Top Bar</span>
+          <span class="control-item"><strong>◀ / ▶</strong> Steer</span>
+          <span class="control-item"><strong>LEFT / RIGHT</strong> Route</span>
+          <span class="control-item"><strong>BOOST</strong> Surge</span>
         </div>
 
         <div class="footer-right">

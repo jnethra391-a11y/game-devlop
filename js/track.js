@@ -15,11 +15,12 @@
   ]);
 
   const CYCLE_LENGTH = TRACK_SEGMENTS.reduce((sum, seg) => sum + seg.length, 0);
+  const SPLIT_START_S = TRACK_SEGMENTS[0].length;
 
   /**
    * Track generates continuous, repeatable split-and-merge road geometry,
-   * renders smooth curved left/right branches with boundaries and lane markings,
-   * and exposes exact road bounds at any screen Y for player alignment.
+   * renders smooth curved left/right branches with route-selection visuals,
+   * and exposes exact branch detection and decision-point distance.
    */
   class Track {
     /**
@@ -42,6 +43,7 @@
 
       this.segments = TRACK_SEGMENTS;
       this.cycleLength = CYCLE_LENGTH;
+      this.splitStartS = SPLIT_START_S;
       this.level = SplitTrack.LevelRegistry.getByIndex(0);
     }
 
@@ -131,7 +133,6 @@
       const rightInnerX = centerX + halfGap;
       const rightOuterX = rightInnerX + branchW;
 
-      // Tangent dx/dy (note dy = -ds, so outward split has negative dx/dy on left branch)
       const curveRate = this.maxHalfGap * dSplitDs;
 
       return {
@@ -159,6 +160,30 @@
      */
     getSliceAtScreenY(screenY) {
       return this.getSliceAtWorldS(this.screenYToWorldS(screenY));
+    }
+
+    /**
+     * Returns decision-point timing and split state relative to screenY.
+     * @param {number} screenY
+     */
+    getSplitContext(screenY) {
+      const slice = this.getSliceAtScreenY(screenY);
+      const isSplit = slice.halfGap > 2;
+      const distanceToSplit = isSplit
+        ? 0
+        : Math.max(0, this.splitStartS - slice.cycleS);
+      const distanceToMerge = isSplit
+        ? Math.max(0, this.cycleLength - slice.cycleS)
+        : 0;
+
+      return {
+        slice,
+        isSplit,
+        segmentType: slice.segmentType,
+        distanceToSplit,
+        distanceToMerge,
+        isDecisionWindow: !isSplit && distanceToSplit <= this.splitStartS,
+      };
     }
 
     /**
@@ -241,13 +266,19 @@
     /**
      * Renders the complete split-and-merge racing environment onto the Canvas.
      * @param {CanvasRenderingContext2D} ctx
+     * @param {{selectedRoute?: 'left'|'right', routeLocked?: boolean, showRouteFeedback?: boolean}} [routeState]
      */
-    render(ctx) {
+    render(ctx, routeState = {}) {
       const slices = this._sampleScreenSlices();
 
       this._renderBackdropGrid(ctx);
       this._renderOuterShoulders(ctx, slices);
       this._renderAsphaltRibbons(ctx, slices);
+
+      if (routeState.showRouteFeedback !== false) {
+        this._renderRouteFeedback(ctx, slices, routeState);
+      }
+
       this._renderMedianDetails(ctx, slices);
       this._renderLaneMarkings(ctx, slices);
       this._renderCurbBoundaries(ctx, slices);
@@ -332,7 +363,7 @@
       ctx.save();
       ctx.fillStyle = this.level.asphaltColor;
 
-      // Left branch ribbon (overlaps center by 0.5px when joined to guarantee zero seam)
+      // Left branch ribbon
       ctx.beginPath();
       ctx.moveTo(slices[0].leftOuterX, slices[0].y);
       for (let i = 1; i < slices.length; i += 1) {
@@ -358,22 +389,123 @@
       ctx.closePath();
       ctx.fill();
 
-      // Subtle inner-branch highlight strip along each branch centerline
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
-      ctx.lineWidth = this.branchWidth * 0.45;
-      ctx.beginPath();
-      ctx.moveTo(slices[0].leftCenterX, slices[0].y);
-      for (let i = 1; i < slices.length; i += 1) {
-        ctx.lineTo(slices[i].leftCenterX, slices[i].y);
-      }
-      ctx.stroke();
+      ctx.restore();
+    }
 
+    /**
+     * Highlights the selected track branch, dims the alternate branch slightly,
+     * renders leading guide chevrons, and draws the decision-point gate line.
+     */
+    _renderRouteFeedback(ctx, slices, routeState) {
+      const selected = routeState.selectedRoute === 'right' ? 'right' : 'left';
+      const locked = Boolean(routeState.routeLocked);
+      const selectedTint =
+        selected === 'left'
+          ? locked
+            ? 'rgba(0, 229, 255, 0.16)'
+            : 'rgba(0, 229, 255, 0.11)'
+          : locked
+            ? 'rgba(255, 77, 109, 0.16)'
+            : 'rgba(255, 77, 109, 0.11)';
+
+      ctx.save();
+
+      // Highlight selected ribbon
+      ctx.fillStyle = selectedTint;
       ctx.beginPath();
-      ctx.moveTo(slices[0].rightCenterX, slices[0].y);
-      for (let i = 1; i < slices.length; i += 1) {
-        ctx.lineTo(slices[i].rightCenterX, slices[i].y);
+      if (selected === 'left') {
+        ctx.moveTo(slices[0].leftOuterX, slices[0].y);
+        for (let i = 1; i < slices.length; i += 1) {
+          ctx.lineTo(slices[i].leftOuterX, slices[i].y);
+        }
+        for (let i = slices.length - 1; i >= 0; i -= 1) {
+          ctx.lineTo(slices[i].leftInnerX, slices[i].y);
+        }
+      } else {
+        ctx.moveTo(slices[0].rightInnerX, slices[0].y);
+        for (let i = 1; i < slices.length; i += 1) {
+          ctx.lineTo(slices[i].rightInnerX, slices[i].y);
+        }
+        for (let i = slices.length - 1; i >= 0; i -= 1) {
+          ctx.lineTo(slices[i].rightOuterX, slices[i].y);
+        }
       }
-      ctx.stroke();
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle dim on non-selected branch when split
+      ctx.fillStyle = 'rgba(4, 7, 14, 0.34)';
+      ctx.beginPath();
+      if (selected === 'left') {
+        ctx.moveTo(slices[0].rightInnerX, slices[0].y);
+        for (let i = 1; i < slices.length; i += 1) {
+          ctx.lineTo(slices[i].rightInnerX, slices[i].y);
+        }
+        for (let i = slices.length - 1; i >= 0; i -= 1) {
+          ctx.lineTo(slices[i].rightOuterX, slices[i].y);
+        }
+      } else {
+        ctx.moveTo(slices[0].leftOuterX, slices[0].y);
+        for (let i = 1; i < slices.length; i += 1) {
+          ctx.lineTo(slices[i].leftOuterX, slices[i].y);
+        }
+        for (let i = slices.length - 1; i >= 0; i -= 1) {
+          ctx.lineTo(slices[i].leftInnerX, slices[i].y);
+        }
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Forward-pointing guide chevrons along the selected route
+      const chevronStep = 96;
+      const startS = Math.floor(this.distance / chevronStep) * chevronStep;
+      const endS = this.distance + this.height + chevronStep;
+      ctx.strokeStyle =
+        selected === 'left'
+          ? 'rgba(0, 229, 255, 0.52)'
+          : 'rgba(255, 77, 109, 0.52)';
+      ctx.lineWidth = 2.5;
+
+      for (let s = startS; s <= endS; s += chevronStep) {
+        const sl = this.getSliceAtWorldS(s);
+        const y = this.height - (s - this.distance);
+        const cx = selected === 'left' ? sl.leftCenterX : sl.rightCenterX;
+
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, y + 8);
+        ctx.lineTo(cx, y - 3);
+        ctx.lineTo(cx + 12, y + 8);
+        ctx.stroke();
+      }
+
+      // Draw crisp Decision Line gate right at the split fork apex
+      for (let i = 1; i < slices.length; i += 1) {
+        const prev = slices[i - 1];
+        const curr = slices[i];
+        if (prev.halfGap > 1 && curr.halfGap <= 1) {
+          // Wait: slices go top (higher worldS) to bottom (lower worldS),
+          // so split apex has prev (higher worldS, split) -> curr (lower worldS, main).
+          ctx.strokeStyle = locked
+            ? 'rgba(148, 163, 184, 0.45)'
+            : 'rgba(255, 183, 3, 0.78)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(curr.leftOuterX + 8, curr.y);
+          ctx.lineTo(curr.rightOuterX - 8, curr.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = locked ? '#94a3b8' : '#ffb703';
+          ctx.font = '700 10px Consolas, ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(
+            locked ? 'ROUTE LOCKED' : 'DECISION POINT',
+            curr.centerX,
+            curr.y - 7
+          );
+        }
+      }
 
       ctx.restore();
     }
@@ -402,7 +534,7 @@
         ctx.stroke();
       }
 
-      // Highlight split apex & merge apex markers cleanly
+      // Highlight split apex & merge apex beacons cleanly
       for (let i = 1; i < slices.length; i += 1) {
         const prev = slices[i - 1];
         const curr = slices[i];
@@ -424,7 +556,6 @@
       ctx.save();
       const period = this.dashLength + this.dashGap;
 
-      // Dashed lane centerlines inside both left and right branches
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.38)';
       ctx.lineWidth = 3;
       ctx.lineCap = 'butt';
@@ -432,7 +563,6 @@
       this._strokeWorldDashedPath(ctx, slices, (s) => s.leftCenterX, period);
       this._strokeWorldDashedPath(ctx, slices, (s) => s.rightCenterX, period);
 
-      // Center divider line along the unified MAIN road
       ctx.strokeStyle = 'rgba(255, 183, 3, 0.55)';
       ctx.lineWidth = 3;
       this._strokeWorldDashedPath(
@@ -476,7 +606,6 @@
       ctx.lineJoin = 'round';
       ctx.lineWidth = this.curbWidth;
 
-      // Outer left cyan curb
       ctx.strokeStyle = this.level.accentColor;
       ctx.beginPath();
       ctx.moveTo(slices[0].leftOuterX + this.curbWidth * 0.5, slices[0].y);
@@ -485,7 +614,6 @@
       }
       ctx.stroke();
 
-      // Outer right coral/warning curb
       ctx.strokeStyle = this.level.warningColor;
       ctx.beginPath();
       ctx.moveTo(slices[0].rightOuterX - this.curbWidth * 0.5, slices[0].y);
@@ -494,7 +622,6 @@
       }
       ctx.stroke();
 
-      // Inner split curbs (drawn wherever branches are separated)
       ctx.lineWidth = 5;
       ctx.strokeStyle = 'rgba(0, 229, 255, 0.85)';
       this._strokeConditionalPath(ctx, slices, (s) =>

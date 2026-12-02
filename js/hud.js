@@ -16,7 +16,7 @@
 
   /**
    * HUD manages all DOM-based telemetry UI updates (score, timer, level,
-   * resources, and cabinet status pill), completely decoupled from Canvas rendering.
+   * route selection status, resources, and cabinet status pill).
    */
   class HUD {
     constructor(elements = {}) {
@@ -24,16 +24,22 @@
         score: elements.score || null,
         timer: elements.timer || null,
         level: elements.level || null,
+        route: elements.route || null,
         energyBar: elements.energyBar || null,
         energyValue: elements.energyValue || null,
         shields: elements.shields || null,
         statusPill: elements.statusPill || null,
+        routeLeftBtn: elements.routeLeftBtn || null,
+        routeRightBtn: elements.routeRightBtn || null,
+        routeLockChip: elements.routeLockChip || null,
       };
 
       this._cache = {
         score: '',
         timer: '',
         level: '',
+        route: '',
+        routeKey: '',
         energy: '',
         shields: '',
         status: '',
@@ -42,16 +48,6 @@
 
     /**
      * Updates HUD DOM elements only when formatted values change.
-     * @param {{
-     *   score: number,
-     *   elapsedTime: number,
-     *   levelName: string,
-     *   levelNumber: number,
-     *   energy: number,
-     *   shields: number,
-     *   maxShields: number,
-     *   mode: string
-     * }} state
      */
     update(state) {
       const scoreText = String(Math.max(0, Math.floor(state.score || 0))).padStart(6, '0');
@@ -70,6 +66,37 @@
       if (this.els.level && this._cache.level !== levelLabel) {
         this.els.level.textContent = levelLabel;
         this._cache.level = levelLabel;
+      }
+
+      const selectedRoute = state.selectedRoute === 'right' ? 'right' : 'left';
+      const routeLocked = Boolean(state.routeLocked);
+      const routeText =
+        selectedRoute === 'left'
+          ? `◀ LEFT · ${routeLocked ? 'LOCKED' : 'OPEN'}`
+          : `RIGHT ▶ · ${routeLocked ? 'LOCKED' : 'OPEN'}`;
+
+      if (this.els.route && this._cache.route !== routeText) {
+        this.els.route.textContent = routeText;
+        this.els.route.classList.toggle('hud-value--cyan', selectedRoute === 'left');
+        this.els.route.classList.toggle('hud-value--coral', selectedRoute === 'right');
+        this._cache.route = routeText;
+      }
+
+      const routeKey = `${selectedRoute}:${routeLocked}`;
+      if (this._cache.routeKey !== routeKey) {
+        if (this.els.routeLeftBtn) {
+          this.els.routeLeftBtn.classList.toggle('is-selected', selectedRoute === 'left');
+          this.els.routeLeftBtn.classList.toggle('is-locked', routeLocked);
+        }
+        if (this.els.routeRightBtn) {
+          this.els.routeRightBtn.classList.toggle('is-selected', selectedRoute === 'right');
+          this.els.routeRightBtn.classList.toggle('is-locked', routeLocked);
+        }
+        if (this.els.routeLockChip) {
+          this.els.routeLockChip.textContent = routeLocked ? 'LOCKED' : 'CHOOSE';
+          this.els.routeLockChip.classList.toggle('is-locked', routeLocked);
+        }
+        this._cache.routeKey = routeKey;
       }
 
       const energyPct = Math.max(0, Math.min(100, Math.round(state.energy ?? 100)));

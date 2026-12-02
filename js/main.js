@@ -47,16 +47,23 @@
       touchLeft: document.getElementById('touch-left'),
       touchRight: document.getElementById('touch-right'),
       touchBoost: document.getElementById('touch-boost'),
+      routeHudBar: document.getElementById('route-hud-bar'),
+      routeLeftBtn: document.getElementById('route-left-btn'),
+      routeRightBtn: document.getElementById('route-right-btn'),
     };
 
     const hud = new SplitTrack.HUD({
       score: document.getElementById('hud-score'),
       timer: document.getElementById('hud-timer'),
       level: document.getElementById('hud-level'),
+      route: document.getElementById('hud-route'),
       energyBar: document.getElementById('hud-energy-bar'),
       energyValue: document.getElementById('hud-energy-value'),
       shields: document.getElementById('hud-shields'),
       statusPill: document.getElementById('status-pill'),
+      routeLeftBtn: ui.routeLeftBtn,
+      routeRightBtn: ui.routeRightBtn,
+      routeLockChip: document.getElementById('route-lock-chip'),
     });
 
     const activeCanvasPointers = new Map();
@@ -124,6 +131,10 @@
 
       if (ui.touchControls) {
         ui.touchControls.classList.toggle('is-hidden', state !== GameState.PLAYING);
+      }
+
+      if (ui.routeHudBar) {
+        ui.routeHudBar.classList.toggle('is-hidden', state !== GameState.PLAYING);
       }
 
       if (state !== GameState.PLAYING) {
@@ -280,6 +291,21 @@
     bindTouchHold(ui.touchRight, 'right');
     bindTouchHold(ui.touchBoost, 'boost');
 
+    if (ui.routeLeftBtn) {
+      ui.routeLeftBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        game.selectRoute('left');
+      });
+    }
+    if (ui.routeRightBtn) {
+      ui.routeRightBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        game.selectRoute('right');
+      });
+    }
+
     // Direct canvas half-screen touch/pointer steering during PLAYING
     const syncCanvasPointerSteer = () => {
       let left = false;
@@ -341,6 +367,16 @@
       if (currentState === GameState.PLAYING) {
         if (syncPlayerKeyboardInput(event.code, true)) {
           event.preventDefault();
+          return;
+        }
+        if (event.code === 'KeyQ' || event.code === 'Digit1') {
+          event.preventDefault();
+          game.selectRoute('left');
+          return;
+        }
+        if (event.code === 'KeyE' || event.code === 'Digit2') {
+          event.preventDefault();
+          game.selectRoute('right');
           return;
         }
         if (event.code === 'Space') {

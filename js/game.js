@@ -212,6 +212,21 @@
     }
 
     /**
+     * Requests a left/right track selection during active gameplay.
+     * @param {'left'|'right'} route
+     * @returns {boolean}
+     */
+    selectRoute(route) {
+      if (!this.stateManager.is(GameState.PLAYING)) {
+        return false;
+      }
+      const accepted = this.player.selectRoute(route);
+      this.audio.playCue(accepted ? 'confirm' : 'toggle');
+      this._emitHudUpdate();
+      return accepted;
+    }
+
+    /**
      * Pauses if currently PLAYING, or resumes if currently PAUSED.
      * @returns {boolean}
      */
@@ -434,7 +449,11 @@
       ctx.rect(0, 0, this.logicalWidth, this.logicalHeight);
       ctx.clip();
 
-      this.track.render(ctx);
+      this.track.render(ctx, {
+        selectedRoute: this.player.selectedRoute,
+        routeLocked: this.player.routeLocked,
+        showRouteFeedback: true,
+      });
       this.obstacles.render(ctx);
       this.player.draw(ctx);
 
@@ -442,11 +461,15 @@
     }
 
     getSnapshot() {
+      const routeStatus = this.player.getRouteStatus();
       return {
         score: this.score,
         elapsedTime: this.elapsedTime,
         levelNumber: this.levelIndex + 1,
         levelName: this.currentLevel.name,
+        selectedRoute: routeStatus.selectedRoute,
+        routeLocked: routeStatus.routeLocked,
+        currentBranch: routeStatus.currentBranch,
         energy: this.energy,
         shields: this.shields,
         maxShields: this.maxShields,
