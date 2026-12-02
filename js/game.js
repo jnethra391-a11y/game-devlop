@@ -11,11 +11,15 @@
     timeLimit: 60,
     targetDistance: 2000,
     maxEnergy: 100,
+    boostDrainRate: 28,
+    energyRegenRate: 12,
+    overrideCost: 0,
     lowEnergyPercent: 25,
     lowTimeSeconds: 10,
     lowHealthThreshold: 1,
     decisionBonus: 250,
     collisionPenalty: 100,
+    wrongDecisionPenalty: 150,
     distanceScorePerMeter: 2,
   });
 
@@ -160,12 +164,25 @@
       this.collision = new SplitTrack.CollisionSystem();
 
       this.rules = this._resolveRules(this.currentLevel);
+      this.environmentalConfig =
+        (this.currentLevel && this.currentLevel.environmentalConfig) || {
+          enabled: false,
+        };
+      this.speedChallengeConfig =
+        (this.currentLevel && this.currentLevel.speedChallengeConfig) || {
+          enabled: false,
+        };
       this.score = 0;
       this.elapsedTime = 0;
       this.remainingTime = this.rules.timeLimit;
       this.distanceMeters = 0;
       this.coins = 0;
       this.collisionsCount = 0;
+      this.scoreMultiplier = 1.0;
+      this.peakMultiplier = 1.0;
+      this.difficultyRamp = 0;
+      this.successfulDecisions = 0;
+      this.wrongDecisions = 0;
       this.maxEnergy = this.rules.maxEnergy;
       this.energy = this.maxEnergy;
       this.shields = this.player.health;
@@ -239,6 +256,11 @@
           Number(r.targetDistance) || DEFAULT_RULES.targetDistance
         ),
         maxEnergy: Math.max(20, Number(r.maxEnergy) || DEFAULT_RULES.maxEnergy),
+        boostDrainRate:
+          r.boostDrainRate ?? DEFAULT_RULES.boostDrainRate,
+        energyRegenRate:
+          r.energyRegenRate ?? DEFAULT_RULES.energyRegenRate,
+        overrideCost: r.overrideCost ?? DEFAULT_RULES.overrideCost,
         lowEnergyPercent:
           r.lowEnergyPercent ?? DEFAULT_RULES.lowEnergyPercent,
         lowTimeSeconds: r.lowTimeSeconds ?? DEFAULT_RULES.lowTimeSeconds,
@@ -246,6 +268,8 @@
           r.lowHealthThreshold ?? DEFAULT_RULES.lowHealthThreshold,
         decisionBonus: r.decisionBonus ?? DEFAULT_RULES.decisionBonus,
         collisionPenalty: r.collisionPenalty ?? DEFAULT_RULES.collisionPenalty,
+        wrongDecisionPenalty:
+          r.wrongDecisionPenalty ?? DEFAULT_RULES.wrongDecisionPenalty,
         distanceScorePerMeter:
           r.distanceScorePerMeter ?? DEFAULT_RULES.distanceScorePerMeter,
       };
@@ -253,12 +277,25 @@
 
     _resetRunStats() {
       this.rules = this._resolveRules(this.currentLevel);
+      this.environmentalConfig =
+        (this.currentLevel && this.currentLevel.environmentalConfig) || {
+          enabled: false,
+        };
+      this.speedChallengeConfig =
+        (this.currentLevel && this.currentLevel.speedChallengeConfig) || {
+          enabled: false,
+        };
       this.score = 0;
       this.elapsedTime = 0;
       this.remainingTime = this.rules.timeLimit;
       this.distanceMeters = 0;
       this.coins = 0;
       this.collisionsCount = 0;
+      this.scoreMultiplier = 1.0;
+      this.peakMultiplier = 1.0;
+      this.difficultyRamp = 0;
+      this.successfulDecisions = 0;
+      this.wrongDecisions = 0;
       this.maxEnergy = this.rules.maxEnergy;
       this.energy = this.maxEnergy;
       this.boostPickupTimer = 0;
@@ -298,6 +335,56 @@
       this.audio.playCue(accepted ? 'confirm' : 'toggle');
       this._emitHudUpdate();
       return accepted;
+    }
+
+    /**
+     * Triggers an energy-consuming EMP Pulse that disarms upcoming environmental
+     * laser gates ahead of the player (Level 2 mechanic).
+     * @returns {{triggered: boolean, disarmed: number, reason?: string}}
+     */
+    triggerSwitchOverride() {
+      if (
+        !this.stateManager.is(GameState.PLAYING) ||
+        !this.environmentalConfig.enabled
+      ) {
+        return { triggered: false, disarmed: 0, reason: 'unavailable' };
+      }
+
+      const cost = Math.max(0, Number(this.rules.overrideCost) || 0);
+      if (this.energy < cost) {
+        this._spawnPopup(
+          this.player.x + this.player.width * 0.5,
+          this.player.y - 20,
+          'LOW ENERGY!',
+          '#ff4d6d'
+        );
+        this.audio.playCue('toggle');
+        this._emitHudUpdate();
+        return { triggered: false, disarmed: 0, reason: 'low_energy' };
+      }
+
+      this.energy = Math.max(0, this.energy - cost);
+      const carWorldS = this.track.screenYToWorldS(this.player.y);
+      const rangeS = this.environmentalConfig.pulseRangeS || 720;
+      const disarmedGates = this.obstacles.pulseDeactivateAhead(carWorldS, rangeS);
+
+      const cx = this.player.x + this.player.width * 0.5;
+      const cy = this.player.y + this.player.height * 0.5;
+      this._emitParticles(cx, cy, '#38bdf8', 20);
+
+      for (let i = 0; i < disarmedGates.length; i += 1) {
+        const g = disarmedGates[i];
+        this._emitParticles(g.x + g.width * 0.5, g.y + g.height * 0.5, '#22c55e', 14);
+      }
+
+      const msg =
+        disarmedGates.length > 0
+          ? `EMP DISARMED x${disarmedGates.length}!`
+          : `EMP PULSE (-${cost})`;
+      this._spawnPopup(cx, this.player.y - 24, msg, '#38bdf8');
+      this.audio.playCue('boost');
+      this._emitHudUpdate();
+      return { triggered: true, disarmed: disarmedGates.length };
     }
 
     /**
@@ -450,54 +537,107 @@
         this.elapsedTime += dt;
         this.remainingTime = Math.max(0, this.remainingTime - dt);
         this.collision.update(dt);
+        this.difficultyRamp = Math.max(
+          0,
+          Math.min(1, this.distanceMeters / this.rules.targetDistance)
+        );
 
         if (this.boostPickupTimer > 0) {
           this.boostPickupTimer = Math.max(0, this.boostPickupTimer - dt);
         }
 
-        // Smooth acceleration & boost speed ramp
+        const scRamp = this.speedChallengeConfig.enabled
+          ? 1 + ((this.speedChallengeConfig.maxSpeedRamp || 1.25) - 1) * this.difficultyRamp
+          : 1.0;
+
+        // Smooth acceleration, intra-level progression, & boost speed ramp
         const targetSpeed =
-          this.currentLevel.baseSpeed * (isBoosting ? 1.38 : 1.0);
+          this.currentLevel.baseSpeed * scRamp * (isBoosting ? 1.38 : 1.0);
         this.scrollSpeed +=
-          (targetSpeed - this.scrollSpeed) * Math.min(1, dt * 4.5);
+          (targetSpeed - this.scrollSpeed) * Math.min(1, dt * 4.8);
 
         const deltaMeters = this.scrollSpeed * dt * PIXELS_TO_METERS;
         this.distanceMeters += deltaMeters;
         this.score += deltaMeters * this.rules.distanceScorePerMeter;
 
         if (manualBoost && !pickupBoost) {
-          this.energy = Math.max(0, this.energy - 28 * dt);
+          this.energy = Math.max(0, this.energy - this.rules.boostDrainRate * dt);
         } else {
-          this.energy = Math.min(this.maxEnergy, this.energy + 12 * dt);
+          this.energy = Math.min(
+            this.maxEnergy,
+            this.energy + this.rules.energyRegenRate * dt
+          );
         }
       }
 
+      const peakSpeedScale = this.speedChallengeConfig.enabled
+        ? (this.speedChallengeConfig.maxSpeedRamp || 1.25) * 1.38
+        : 1.38;
       const speedRatio = Math.min(
         1,
-        this.scrollSpeed / (this.currentLevel.baseSpeed * 1.38)
+        this.scrollSpeed / (this.currentLevel.baseSpeed * peakSpeedScale)
       );
 
       this.track.update(dt, this.scrollSpeed);
       this.player.update(dt, {
         allowControl: isPlaying,
         speedRatio,
+        steerScale: this.speedChallengeConfig.steerResponsiveness || 1,
       });
       this.obstacles.update(dt, this.scrollSpeed, {
         spawnActive: isPlaying,
         distanceMeters: this.distanceMeters,
+        difficultyRamp: this.difficultyRamp,
       });
       this._updateEffects(dt);
 
       if (isPlaying) {
-        // Award bonus score when committing cleanly into a split decision
+        // Evaluate route decision when locking into a split
         if (!this._wasRouteLocked && this.player.routeLocked) {
-          this.score += this.rules.decisionBonus;
-          this._spawnPopup(
-            this.player.x + this.player.width * 0.5,
-            this.player.y - 24,
-            `+${this.rules.decisionBonus} ROUTE!`,
-            '#00e5ff'
-          );
+          const routeStatus = this.player.getRouteStatus();
+          const cx = this.player.x + this.player.width * 0.5;
+          if (
+            routeStatus.activeDangerBranch &&
+            this.player.activeBranch === routeStatus.activeDangerBranch
+          ) {
+            // Incorrect costly decision: drop multiplier & deduct penalty
+            this.wrongDecisions += 1;
+            this.scoreMultiplier = 1.0;
+            this.score = Math.max(0, this.score - this.rules.wrongDecisionPenalty);
+            this.shakeTimer = 0.2;
+            this.shakeIntensity = 7;
+            this._spawnPopup(
+              cx,
+              this.player.y - 24,
+              `DANGER! -${this.rules.wrongDecisionPenalty} · x1.0`,
+              '#ff2a5f'
+            );
+            this.audio.playCue('impact');
+          } else {
+            this.successfulDecisions += 1;
+            if (
+              this.speedChallengeConfig.enabled &&
+              (this.speedChallengeConfig.multiplierStep || 0) > 0
+            ) {
+              const step = this.speedChallengeConfig.multiplierStep;
+              const maxMult = this.speedChallengeConfig.maxMultiplier || 4.0;
+              this.scoreMultiplier = Math.min(
+                maxMult,
+                Math.round((this.scoreMultiplier + step) * 10) / 10
+              );
+              this.peakMultiplier = Math.max(
+                this.peakMultiplier,
+                this.scoreMultiplier
+              );
+            }
+            const bonus = Math.round(this.rules.decisionBonus * this.scoreMultiplier);
+            this.score += bonus;
+            const bonusText =
+              this.scoreMultiplier > 1
+                ? `+${bonus} ROUTE (x${this.scoreMultiplier.toFixed(1)})`
+                : `+${bonus} ROUTE!`;
+            this._spawnPopup(cx, this.player.y - 24, bonusText, '#00e5ff');
+          }
         }
         this._wasRouteLocked = this.player.routeLocked;
 
@@ -523,9 +663,34 @@
       );
       for (let i = 0; i < pickups.length; i += 1) {
         const p = pickups[i];
-        this.score += p.scoreBonus || 0;
+        const multScore = Math.round((p.scoreBonus || 0) * this.scoreMultiplier);
+        this.score += multScore;
 
-        if (p.kind === 'boost') {
+        if (p.kind === 'switch') {
+          const result = this.obstacles.applySwitch(
+            p.targetGroup,
+            p.switchAction,
+            p.alternateGroup
+          );
+          this._emitParticles(p.x, p.y, '#38bdf8', 20);
+          for (let j = 0; j < result.affectedItems.length; j += 1) {
+            const gate = result.affectedItems[j];
+            this._emitParticles(
+              gate.x + gate.width * 0.5,
+              gate.y + gate.height * 0.5,
+              gate.active ? '#ff2a5f' : '#22c55e',
+              12
+            );
+          }
+          const swLabel =
+            p.switchAction === 'toggle'
+              ? 'GATES FLIPPED!'
+              : result.deactivated > 0
+                ? 'LASER DISARMED!'
+                : `SWITCH +${multScore}`;
+          this._spawnPopup(p.x, p.y - 12, swLabel, '#38bdf8');
+          this.audio.playCue('confirm');
+        } else if (p.kind === 'boost') {
           this.energy = Math.min(this.maxEnergy, this.energy + (p.energyBonus || 40));
           this.boostPickupTimer = Math.max(
             this.boostPickupTimer,
@@ -548,7 +713,12 @@
         } else {
           this.coins += 1;
           this._emitParticles(p.x, p.y, '#fbbf24', 14);
-          this._spawnPopup(p.x, p.y - 10, `+${p.scoreBonus || 150}`, '#fbbf24');
+          this._spawnPopup(
+            p.x,
+            p.y - 10,
+            `+${multScore || 150}`,
+            '#fbbf24'
+          );
           this.audio.playCue('coin');
         }
       }
@@ -571,6 +741,8 @@
 
         if (dmg.damaged) {
           this.collisionsCount += 1;
+          const lostMult = this.scoreMultiplier > 1;
+          this.scoreMultiplier = 1.0;
           this.score = Math.max(0, this.score - this.rules.collisionPenalty);
           this.shakeTimer = 0.28;
           this.shakeIntensity = 9;
@@ -582,7 +754,7 @@
           this._spawnPopup(
             evt.x,
             evt.y - 16,
-            `-${this.rules.collisionPenalty} // -1 HP`,
+            `-${this.rules.collisionPenalty} // -1 HP${lostMult ? ' · x1.0' : ''}`,
             '#ff4d6d'
           );
           this.audio.playCue('impact');
@@ -725,10 +897,27 @@
     }
 
     _getTutorialHint(routeStatus) {
-      if (
-        !this.stateManager.is(GameState.PLAYING) ||
-        !(this.currentLevel.obstacleConfig && this.currentLevel.obstacleConfig.isGuidedIntro)
-      ) {
+      if (!this.stateManager.is(GameState.PLAYING)) {
+        return '';
+      }
+
+      if (this.speedChallengeConfig.enabled && this.speedChallengeConfig.dangerBranchesEnabled) {
+        if (!routeStatus.isSplit && routeStatus.dangerBranch && routeStatus.distanceToSplit <= 320) {
+          const safeSide =
+            routeStatus.dangerBranch === 'left' ? 'RIGHT (E) ▶' : '◀ LEFT (Q)';
+          return `⚠ DANGER ${routeStatus.dangerBranch.toUpperCase()} AHEAD — SWITCH TO ${safeSide}!`;
+        }
+        if (
+          routeStatus.isSplit &&
+          routeStatus.activeDangerBranch &&
+          routeStatus.currentBranch === routeStatus.activeDangerBranch
+        ) {
+          return '⚠ DANGER BRANCH! WATCH FOR HIGH-SPEED DRONES & BARRICADES!';
+        }
+        return '';
+      }
+
+      if (!(this.currentLevel.obstacleConfig && this.currentLevel.obstacleConfig.isGuidedIntro)) {
         return '';
       }
       if (this.distanceMeters < 105) {
@@ -767,15 +956,23 @@
         this.collisionsCount === 0
           ? 'CLEAN RUN'
           : `${this.collisionsCount} HIT${this.collisionsCount > 1 ? 'S' : ''}`;
+      const multPart = this.speedChallengeConfig.enabled
+        ? ` · PEAK x${this.peakMultiplier.toFixed(1)}`
+        : '';
       return {
         grade,
-        summary: `${crashText} · ${this.coins} COINS · ${Math.ceil(this.remainingTime)}S LEFT`,
+        summary: `${crashText}${multPart} · ${this.coins} COINS · ${Math.ceil(this.remainingTime)}S LEFT`,
       };
     }
 
     getSnapshot() {
       const routeStatus = this.player.getRouteStatus();
       const performance = this._computePerformance();
+      const tutorialHint = this._getTutorialHint(routeStatus);
+      const tutorialTone =
+        this.speedChallengeConfig.enabled && tutorialHint.length > 0
+          ? 'danger'
+          : 'info';
       return {
         score: this.score,
         elapsedTime: this.elapsedTime,
@@ -784,21 +981,35 @@
         targetDistance: this.rules.targetDistance,
         coins: this.coins,
         collisionsCount: this.collisionsCount,
+        scoreMultiplier: this.scoreMultiplier,
+        peakMultiplier: this.peakMultiplier,
+        multiplierEnabled: Boolean(
+          this.speedChallengeConfig.enabled &&
+            (this.speedChallengeConfig.multiplierStep || 0) > 0
+        ),
+        difficultyRamp: this.difficultyRamp,
+        currentSpeed: this.scrollSpeed,
         levelNumber: this.levelIndex + 1,
         levelName: this.currentLevel.name,
         levelBriefing: this.currentLevel.briefing || '',
-        tutorialHint: this._getTutorialHint(routeStatus),
+        tutorialHint,
+        tutorialTone,
         performanceGrade: performance.grade,
         performanceSummary: performance.summary,
         selectedRoute: routeStatus.selectedRoute,
         routeLocked: routeStatus.routeLocked,
         isDecisionWindow: routeStatus.isDecisionWindow,
         currentBranch: routeStatus.currentBranch,
+        dangerBranch: routeStatus.dangerBranch,
+        activeDangerBranch: routeStatus.activeDangerBranch,
         sequenceIndex: routeStatus.sequenceIndex,
         sequenceCount: routeStatus.sequenceCount,
         sequenceLabel: routeStatus.sequenceLabel,
         energy: this.energy,
         maxEnergy: this.maxEnergy,
+        overrideCost: this.rules.overrideCost,
+        environmentalEnabled: Boolean(this.environmentalConfig.enabled),
+        hasActiveHazards: this.obstacles.hasActiveEnvironmentalHazards(),
         lowEnergyPercent: this.rules.lowEnergyPercent,
         lowTimeSeconds: this.rules.lowTimeSeconds,
         lowHealthThreshold: this.rules.lowHealthThreshold,

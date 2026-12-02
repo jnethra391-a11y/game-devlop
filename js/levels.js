@@ -7,6 +7,8 @@
    * LevelRegistry defines independent, deterministic circuit configurations.
    * Level 1: Guided Track Introduction.
    * Level 2: Environmental Challenges with switches, hazard gates, and strict resource caps.
+   * Level 3: Speed Challenge with high base speed, shorter decision windows,
+   *          danger warnings, intra-level progression, and score multipliers.
    */
   const LEVELS = [
     {
@@ -113,6 +115,9 @@
         switchBonus: 150,
         pulseRangeS: 720,
       },
+      speedChallengeConfig: {
+        enabled: false,
+      },
       obstacleConfig: {
         isGuidedIntro: false,
         spawnSpacing: 255,
@@ -151,6 +156,94 @@
             branchLength: 560,
             mergeLength: 520,
             halfGap: 94,
+          },
+        ],
+      },
+    },
+    {
+      id: 'speed-challenge',
+      name: 'SECTOR 03 // HYPER VELOCITY',
+      briefing:
+        'Extreme speed! React fast to DANGER warnings before short splits to build score multipliers (up to 4.0x). Wrong branches reset your multiplier!',
+      baseSpeed: 430,
+      splitLanesPerSide: 2,
+      asphaltColor: '#141126',
+      shoulderColor: '#251e42',
+      dividerColor: '#4c3f73',
+      accentColor: '#00f5d4',
+      warningColor: '#ff2a5f',
+      rules: {
+        timeLimit: 55,
+        targetDistance: 2800,
+        maxEnergy: 100,
+        boostDrainRate: 28,
+        energyRegenRate: 9,
+        overrideCost: 0,
+        lowEnergyPercent: 25,
+        lowTimeSeconds: 10,
+        lowHealthThreshold: 1,
+        decisionBonus: 300,
+        collisionPenalty: 180,
+        wrongDecisionPenalty: 220,
+        distanceScorePerMeter: 3,
+      },
+      environmentalConfig: {
+        enabled: false,
+      },
+      speedChallengeConfig: {
+        enabled: true,
+        maxSpeedRamp: 1.26,
+        steerResponsiveness: 1.32,
+        initialMultiplier: 1.0,
+        multiplierStep: 0.5,
+        maxMultiplier: 4.0,
+        dangerBranchesEnabled: true,
+      },
+      obstacleConfig: {
+        isGuidedIntro: false,
+        spawnSpacing: 235,
+        movingSpeed: 165,
+        movingChance: 0.48,
+        heavyHazardChance: 0.65,
+        rewardDensity: 0.9,
+        difficulty: 3,
+      },
+      trackConfig: {
+        branchWidth: 188,
+        decisionWindow: 175,
+        sequences: [
+          {
+            id: 'hyper-chicane-1',
+            label: 'HYPER SPLIT 1',
+            mainLength: 245,
+            splitLength: 270,
+            branchLength: 520,
+            mergeLength: 270,
+            halfGap: 98,
+            decisionWindow: 175,
+            dangerBranch: 'right',
+          },
+          {
+            id: 'hyper-chicane-2',
+            label: 'OVERDRIVE FORK',
+            mainLength: 225,
+            splitLength: 250,
+            branchLength: 560,
+            mergeLength: 250,
+            halfGap: 112,
+            decisionWindow: 165,
+            dangerBranch: 'left',
+          },
+          {
+            id: 'hyper-chicane-3',
+            label: 'APEX SLINGSHOT',
+            mainLength: 215,
+            splitLength: 260,
+            branchLength: 480,
+            mergeLength: 260,
+            halfGap: 104,
+            decisionWindow: 160,
+            dangerBranch: 'right',
           },
         ],
       },

@@ -103,6 +103,8 @@
       this._animClock = 0;
       this._rngState = 1337;
       this.environmentalEnabled = false;
+      this.speedChallengeEnabled = false;
+      this.difficultyRamp = 0;
       this.config = { ...DEFAULT_OBSTACLE_CONFIG };
     }
 
@@ -118,6 +120,12 @@
           levelConfig.environmentalConfig &&
           levelConfig.environmentalConfig.enabled
       );
+      this.speedChallengeEnabled = Boolean(
+        levelConfig &&
+          levelConfig.speedChallengeConfig &&
+          levelConfig.speedChallengeConfig.enabled
+      );
+      this.difficultyRamp = 0;
       this.config = {
         isGuidedIntro: Boolean(cfg.isGuidedIntro),
         safeDistanceMeters: Number(cfg.safeDistanceMeters) || 0,
@@ -143,6 +151,7 @@
       this._nextSpawnS = Math.max(420, this.track.height + 80);
       this._waveIndex = 0;
       this._animClock = 0;
+      this.difficultyRamp = 0;
 
       const levelId = (this.track.level && this.track.level.id) || 'default';
       let seed = 2166136261;
@@ -240,15 +249,21 @@
      */
     update(dt, speed, options = {}) {
       this._animClock += dt;
+      if (typeof options.difficultyRamp === 'number') {
+        this.difficultyRamp = Math.max(0, Math.min(1, options.difficultyRamp));
+      }
 
       if (options.spawnActive) {
         const currentMeters = Number(options.distanceMeters) || 0;
         const spawnHorizon = this.track.distance + this.track.height + 260;
+        const effectiveSpacing = this.speedChallengeEnabled
+          ? Math.max(180, this.config.spawnSpacing * (1 - 0.22 * this.difficultyRamp))
+          : this.config.spawnSpacing;
         while (this._nextSpawnS < spawnHorizon) {
           const aheadMeters =
             currentMeters + (this._nextSpawnS - this.track.distance) * 0.14;
           this._spawnWaveAt(this._nextSpawnS, aheadMeters);
-          this._nextSpawnS += this.config.spawnSpacing;
+          this._nextSpawnS += effectiveSpacing;
           this._waveIndex += 1;
         }
       }
@@ -506,6 +521,43 @@
         return;
       }
 
+      if (this.speedChallengeEnabled) {
+        const dangerBranch =
+          typeof this.track.getDangerBranchAtWorldS === 'function'
+            ? this.track.getDangerBranchAtWorldS(worldS)
+            : null;
+        if (dangerBranch === 'left' || dangerBranch === 'right') {
+          const safeBranch = dangerBranch === 'left' ? 'right' : 'left';
+          const effectiveMoveSpeed =
+            this.config.movingSpeed * (1 + 0.55 * this.difficultyRamp);
+          const side = this._nextRand() < 0.5 ? -1 : 1;
+
+          // Dangerous branch: high-speed moving patrol + heavy barricade gauntlet
+          this.addObstacle({
+            kind: 'moving',
+            branch: dangerBranch,
+            worldS,
+            laneOffset: 0,
+            moveRange: 56,
+            moveSpeed: (effectiveMoveSpeed / 40) * 1.25,
+            phase: this._nextRand() * Math.PI * 2,
+          });
+          this.addObstacle({
+            kind: 'roadblock',
+            branch: dangerBranch,
+            worldS: worldS + 95,
+            laneOffset: -side * 28,
+          });
+
+          // Optimal branch: tactical dodge / moving drone + optional boost pickup
+          const safePattern =
+            this._waveIndex % 2 === 0 ? 'moving-sweep' : 'barrier-clear';
+          const safeReward = this._waveIndex % 2 === 0 ? 'boost' : 'coin';
+          this._spawnBranchPattern(worldS + 18, safeBranch, safePattern, safeReward);
+          return;
+        }
+      }
+
       const leftPattern = this._pickBranchPattern(highRewardLeft, introPhase);
       const rightPattern = this._pickBranchPattern(!highRewardLeft, introPhase);
 
@@ -579,18 +631,21 @@
         return;
       }
 
-      if (introPhase === 'full' && roll < this.config.movingChance) {
+      if (introPhase === 'full' && roll < this.config.movingChance + (this.speedChallengeEnabled ? 0.2 * this.difficultyRamp : 0)) {
+        const dynMoveSpeed =
+          this.config.movingSpeed *
+          (1 + (this.speedChallengeEnabled ? 0.55 * this.difficultyRamp : 0));
         this.addObstacle({
           kind: 'moving',
           branch: 'main',
           worldS,
           laneOffset: 0,
           moveRange: 120,
-          moveSpeed: (this.config.movingSpeed / 40) * 1.1,
+          moveSpeed: (dynMoveSpeed / 40) * 1.1,
           phase: this._nextRand() * Math.PI * 2,
         });
         this.addObstacle({
-          kind: 'coin',
+          kind: this._waveIndex % 3 === 0 ? 'boost' : 'coin',
           branch: 'main',
           worldS: worldS + 90,
           laneOffset: side * 110,
@@ -715,13 +770,16 @@
           laneOffset: -side * 42,
         });
       } else if (pattern === 'moving-sweep') {
+        const dynMoveSpeed =
+          this.config.movingSpeed *
+          (1 + (this.speedChallengeEnabled ? 0.55 * this.difficultyRamp : 0));
         this.addObstacle({
           kind: 'moving',
           branch,
           worldS,
           laneOffset: 0,
           moveRange: 52,
-          moveSpeed: (this.config.movingSpeed / 40) * 1.15,
+          moveSpeed: (dynMoveSpeed / 40) * 1.15,
           phase: this._nextRand() * Math.PI * 2,
         });
         this.addObstacle({

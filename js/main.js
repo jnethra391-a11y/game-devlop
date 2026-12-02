@@ -55,6 +55,7 @@
       routeHudBar: document.getElementById('route-hud-bar'),
       routeLeftBtn: document.getElementById('route-left-btn'),
       routeRightBtn: document.getElementById('route-right-btn'),
+      overrideBtn: document.getElementById('override-btn'),
     };
 
     const hud = new SplitTrack.HUD({
@@ -64,6 +65,8 @@
       level: document.getElementById('hud-level'),
       distance: document.getElementById('hud-distance'),
       coins: document.getElementById('hud-coins'),
+      multiplier: document.getElementById('hud-multiplier'),
+      multiplierCell: document.getElementById('hud-multiplier-cell'),
       route: document.getElementById('hud-route'),
       energyBar: document.getElementById('hud-energy-bar'),
       energyValue: document.getElementById('hud-energy-value'),
@@ -74,6 +77,7 @@
       routeLeftBtn: ui.routeLeftBtn,
       routeRightBtn: ui.routeRightBtn,
       routeLockChip: document.getElementById('route-lock-chip'),
+      overrideBtn: ui.overrideBtn,
       tutorialBanner: document.getElementById('tutorial-banner'),
       tutorialText: document.getElementById('tutorial-text'),
     });
@@ -335,6 +339,13 @@
         game.selectRoute('right');
       });
     }
+    if (ui.overrideBtn) {
+      ui.overrideBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        game.triggerSwitchOverride();
+      });
+    }
 
     // Direct canvas half-screen touch/pointer steering during PLAYING
     const syncCanvasPointerSteer = () => {
@@ -407,6 +418,11 @@
         if (event.code === 'KeyE' || event.code === 'Digit2') {
           event.preventDefault();
           game.selectRoute('right');
+          return;
+        }
+        if (event.code === 'KeyF') {
+          event.preventDefault();
+          game.triggerSwitchOverride();
           return;
         }
         if (event.code === 'Space') {

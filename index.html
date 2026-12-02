@@ -52,6 +52,11 @@
             <span class="hud-label">COINS</span>
             <span id="hud-coins" class="hud-value hud-value--amber">000</span>
           </div>
+
+          <div id="hud-multiplier-cell" class="hud-cell is-hidden">
+            <span class="hud-label">MULT</span>
+            <span id="hud-multiplier" class="hud-value hud-value--amber">x1.0</span>
+          </div>
         </div>
 
         <div class="hud-group hud-group--resources">
@@ -112,6 +117,9 @@
             <span id="route-lock-chip" class="route-lock-chip">CHOOSE</span>
             <button id="route-right-btn" class="route-pill route-pill--right" type="button">
               <kbd>E</kbd> RIGHT ▶
+            </button>
+            <button id="override-btn" class="route-pill route-pill--override is-hidden" type="button" title="EMP Gate Override (F)">
+              EMP <kbd>F</kbd> -25
             </button>
           </div>
 
@@ -318,6 +326,7 @@
           <span class="control-item"><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> Steer</span>
           <span class="control-item"><kbd>Q</kbd> <kbd>E</kbd> Select Track</span>
           <span class="control-item"><kbd>SPACE</kbd> Boost</span>
+          <span class="control-item"><kbd>F</kbd> EMP</span>
           <span class="control-item"><kbd>P</kbd> Pause</span>
           <span class="control-item"><kbd>M</kbd> Mute</span>
         </div>

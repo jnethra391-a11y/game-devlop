@@ -34,10 +34,13 @@
         energyCell: elements.energyCell || null,
         shields: elements.shields || null,
         healthCell: elements.healthCell || null,
+        multiplier: elements.multiplier || null,
+        multiplierCell: elements.multiplierCell || null,
         statusPill: elements.statusPill || null,
         routeLeftBtn: elements.routeLeftBtn || null,
         routeRightBtn: elements.routeRightBtn || null,
         routeLockChip: elements.routeLockChip || null,
+        overrideBtn: elements.overrideBtn || null,
         tutorialBanner: elements.tutorialBanner || null,
         tutorialText: elements.tutorialText || null,
       };
@@ -49,14 +52,18 @@
         level: '',
         distance: '',
         coins: '',
+        multiplier: '',
+        multiplierEnabled: null,
         route: '',
         routeKey: '',
         energy: '',
         energyLow: null,
         shields: '',
         healthLow: null,
+        overrideKey: '',
         status: '',
         tutorial: '',
+        tutorialTone: '',
       };
     }
 
@@ -110,9 +117,23 @@
         this._cache.coins = coinsText;
       }
 
+      const multEnabled = Boolean(state.multiplierEnabled);
+      if (this.els.multiplierCell && this._cache.multiplierEnabled !== multEnabled) {
+        this.els.multiplierCell.classList.toggle('is-hidden', !multEnabled);
+        this._cache.multiplierEnabled = multEnabled;
+      }
+      const multText = `x${Number(state.scoreMultiplier ?? 1).toFixed(1)}`;
+      if (this.els.multiplier && this._cache.multiplier !== multText) {
+        this.els.multiplier.textContent = multText;
+        this.els.multiplier.classList.toggle('hud-value--cyan', (state.scoreMultiplier ?? 1) >= 2.5);
+        this.els.multiplier.classList.toggle('hud-value--amber', (state.scoreMultiplier ?? 1) < 2.5);
+        this._cache.multiplier = multText;
+      }
+
       const selectedRoute = state.selectedRoute === 'right' ? 'right' : 'left';
       const routeLocked = Boolean(state.routeLocked);
       const isDecisionWindow = Boolean(state.isDecisionWindow);
+      const dangerSide = state.dangerBranch || state.activeDangerBranch || '';
       const routeText =
         selectedRoute === 'left'
           ? `◀ LEFT · ${routeLocked ? 'LOCKED' : 'OPEN'}`
@@ -130,15 +151,17 @@
         : isDecisionWindow
           ? 'DECIDE!'
           : 'CHOOSE';
-      const routeKey = `${selectedRoute}:${routeLocked}:${chipLabel}`;
+      const routeKey = `${selectedRoute}:${routeLocked}:${chipLabel}:${dangerSide}`;
       if (this._cache.routeKey !== routeKey) {
         if (this.els.routeLeftBtn) {
           this.els.routeLeftBtn.classList.toggle('is-selected', selectedRoute === 'left');
           this.els.routeLeftBtn.classList.toggle('is-locked', routeLocked);
+          this.els.routeLeftBtn.classList.toggle('is-danger', dangerSide === 'left');
         }
         if (this.els.routeRightBtn) {
           this.els.routeRightBtn.classList.toggle('is-selected', selectedRoute === 'right');
           this.els.routeRightBtn.classList.toggle('is-locked', routeLocked);
+          this.els.routeRightBtn.classList.toggle('is-danger', dangerSide === 'right');
         }
         if (this.els.routeLockChip) {
           this.els.routeLockChip.textContent = chipLabel;
@@ -190,6 +213,18 @@
         this._cache.healthLow = lowHealth;
       }
 
+      const overrideVisible =
+        Boolean(state.environmentalEnabled) && state.mode === 'PLAYING';
+      const overrideCost = Math.max(0, Math.round(state.overrideCost ?? 0));
+      const overrideDisabled = energyVal < overrideCost;
+      const overrideKey = `${overrideVisible}:${overrideCost}:${overrideDisabled}`;
+      if (this.els.overrideBtn && this._cache.overrideKey !== overrideKey) {
+        this.els.overrideBtn.classList.toggle('is-hidden', !overrideVisible);
+        this.els.overrideBtn.classList.toggle('is-disabled', overrideDisabled);
+        this.els.overrideBtn.innerHTML = `EMP <kbd>F</kbd> -${overrideCost}`;
+        this._cache.overrideKey = overrideKey;
+      }
+
       const statusText = STATUS_LABELS[state.mode] || state.mode || 'STANDBY';
       if (this.els.statusPill && this._cache.status !== statusText) {
         this.els.statusPill.textContent = statusText;
@@ -197,14 +232,17 @@
       }
 
       const hint = state.tutorialHint || '';
-      if (this._cache.tutorial !== hint) {
+      const tone = state.tutorialTone || 'info';
+      if (this._cache.tutorial !== hint || this._cache.tutorialTone !== tone) {
         if (this.els.tutorialText) {
           this.els.tutorialText.textContent = hint;
         }
         if (this.els.tutorialBanner) {
           this.els.tutorialBanner.classList.toggle('is-hidden', hint.length === 0);
+          this.els.tutorialBanner.classList.toggle('is-danger', tone === 'danger');
         }
         this._cache.tutorial = hint;
+        this._cache.tutorialTone = tone;
       }
     }
 

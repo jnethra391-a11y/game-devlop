@@ -45,6 +45,7 @@
       this.sequences = [];
       this.segments = [];
       this.cycleLength = 0;
+      this.decisionWindow = 260;
       this.level = SplitTrack.LevelRegistry.getByIndex(0);
 
       this.setLevel(this.level);
@@ -73,6 +74,10 @@
         Math.min(240, Number(config.branchWidth) || 200)
       );
       this.branchWidth = safeBranchWidth;
+      this.decisionWindow = Math.max(
+        90,
+        Math.min(340, Number(config.decisionWindow) || 260)
+      );
 
       const rawSequences =
         Array.isArray(config.sequences) && config.sequences.length > 0
@@ -96,6 +101,13 @@
         const splitLength = Math.max(220, Number(seq.splitLength) || 460);
         const branchLength = Math.max(200, Number(seq.branchLength) || 600);
         const mergeLength = Math.max(220, Number(seq.mergeLength) || 460);
+        const decisionWindow = Math.max(
+          90,
+          Math.min(
+            340,
+            Number(seq.decisionWindow) || this.decisionWindow || 260
+          )
+        );
         const halfGap = Math.max(
           48,
           Math.min(maxAllowedHalfGap, Number(seq.halfGap) || 92)
@@ -108,6 +120,10 @@
         const mergeStartS = branchStartS + branchLength;
         const mergeEndS = mergeStartS + mergeLength;
         const label = seq.label || `FORK ${String(i + 1).padStart(2, '0')}`;
+        const dangerBranch =
+          seq.dangerBranch === 'left' || seq.dangerBranch === 'right'
+            ? seq.dangerBranch
+            : null;
 
         const seqMeta = {
           index: i,
@@ -118,6 +134,8 @@
           branchLength,
           mergeLength,
           halfGap,
+          decisionWindow,
+          dangerBranch,
           startS: seqStartS,
           splitStartS,
           mergeStartS,
@@ -321,17 +339,52 @@
     }
 
     /**
+     * Returns the deterministic dangerous branch ('left' | 'right' | null)
+     * for a given cycle and sequence index when danger branches are active.
+     */
+    getSequenceDangerBranch(cycleIndex, sequenceIndex) {
+      const sc = this.level && this.level.speedChallengeConfig;
+      if (!sc || !sc.enabled || !sc.dangerBranchesEnabled) {
+        return null;
+      }
+      const seq = this.sequences[sequenceIndex];
+      if (!seq) {
+        return null;
+      }
+      const base =
+        seq.dangerBranch === 'left' || seq.dangerBranch === 'right'
+          ? seq.dangerBranch
+          : (sequenceIndex % 2 === 0 ? 'right' : 'left');
+      if (cycleIndex % 2 !== 0 && this.sequences.length % 2 === 1) {
+        return base === 'left' ? 'right' : 'left';
+      }
+      return base;
+    }
+
+    /**
+     * Returns the deterministic dangerous branch at continuous world distance s.
+     */
+    getDangerBranchAtWorldS(worldS) {
+      const slice = this.getSliceAtWorldS(worldS);
+      const cycleIndex = Math.floor(worldS / this.cycleLength);
+      return this.getSequenceDangerBranch(cycleIndex, slice.sequenceIndex);
+    }
+
+    /**
      * Returns decision-point timing, sequence metadata, and split state relative to screenY.
      * @param {number} screenY
      */
     getSplitContext(screenY) {
-      const slice = this.getSliceAtScreenY(screenY);
+      const worldS = this.screenYToWorldS(screenY);
+      const slice = this.getSliceAtWorldS(worldS);
       const seg = slice.segment;
       const isSplit = slice.halfGap > 2;
+      const cycleIndex = Math.floor(worldS / this.cycleLength);
 
       let distanceToSplit = 0;
       let distanceToMerge = 0;
       let upcomingSequence = this.sequences[seg.sequenceIndex] || this.sequences[0];
+      let upcomingCycleIndex = cycleIndex;
 
       if (isSplit) {
         distanceToSplit = 0;
@@ -343,11 +396,24 @@
       } else {
         // End tail of MERGE_IN: next split belongs to the following sequence
         const nextIdx = (seg.sequenceIndex + 1) % this.sequences.length;
+        if (nextIdx === 0) {
+          upcomingCycleIndex += 1;
+        }
         upcomingSequence = this.sequences[nextIdx];
         distanceToSplit =
           Math.max(0, seg.mergeEndS - slice.cycleS) +
           upcomingSequence.mainLength;
       }
+
+      const activeWin = upcomingSequence.decisionWindow || this.decisionWindow || 260;
+      const dangerBranch = this.getSequenceDangerBranch(
+        upcomingCycleIndex,
+        upcomingSequence.index
+      );
+      const activeDangerBranch = this.getSequenceDangerBranch(
+        cycleIndex,
+        seg.sequenceIndex
+      );
 
       return {
         slice,
@@ -358,7 +424,10 @@
         sequenceLabel: upcomingSequence.label,
         distanceToSplit,
         distanceToMerge,
-        isDecisionWindow: !isSplit && distanceToSplit <= 260,
+        decisionWindow: activeWin,
+        isDecisionWindow: !isSplit && distanceToSplit <= activeWin,
+        dangerBranch,
+        activeDangerBranch,
       };
     }
 
@@ -649,6 +718,12 @@
         ctx.stroke();
       }
 
+      // Highlight dangerous branch segments with clear hazard warning tint
+      const scCfg = this.level && this.level.speedChallengeConfig;
+      if (scCfg && scCfg.enabled && scCfg.dangerBranchesEnabled) {
+        this._renderDangerBranchOverlay(ctx, slices);
+      }
+
       // Render exact pre-decision fork gates and merge beacons for every visible sequence
       const minCycle = Math.floor((this.distance - 80) / this.cycleLength);
       const maxCycle = Math.floor(
@@ -661,9 +736,18 @@
           const seq = this.sequences[q];
           const forkWorldS = baseS + seq.splitStartS;
           const forkY = this.height - (forkWorldS - this.distance);
+          const dangerBranch = this.getSequenceDangerBranch(c, q);
 
-          if (forkY >= -40 && forkY <= this.height + 160) {
-            this._renderDecisionGate(ctx, forkWorldS, forkY, seq, selected, locked);
+          if (forkY >= -40 && forkY <= this.height + 220) {
+            this._renderDecisionGate(
+              ctx,
+              forkWorldS,
+              forkY,
+              seq,
+              selected,
+              locked,
+              dangerBranch
+            );
           }
 
           const mergeWorldS = baseS + seq.mergeEndS;
@@ -688,36 +772,97 @@
       ctx.restore();
     }
 
-    _renderDecisionGate(ctx, forkWorldS, forkY, seq, selected, locked) {
+    _renderDangerBranchOverlay(ctx, slices) {
+      ctx.save();
+      for (let i = 0; i < slices.length - 1; i += 1) {
+        const sl = slices[i];
+        const nextSl = slices[i + 1];
+        const danger = this.getDangerBranchAtWorldS(sl.worldS);
+        if (!danger) {
+          continue;
+        }
+        // Highlight split branches and the approach zone right before split
+        const seg = sl.segment;
+        const approachingSplit =
+          sl.segmentType === 'MAIN' && seg.splitStartS - sl.cycleS <= 220;
+        if (sl.halfGap <= 1 && !approachingSplit) {
+          continue;
+        }
+
+        const xStart = danger === 'left' ? sl.leftOuterX : sl.rightInnerX;
+        const xEnd = danger === 'left' ? sl.leftInnerX : sl.rightOuterX;
+        const nxStart = danger === 'left' ? nextSl.leftOuterX : nextSl.rightInnerX;
+        const nxEnd = danger === 'left' ? nextSl.leftInnerX : nextSl.rightOuterX;
+
+        ctx.fillStyle = approachingSplit
+          ? 'rgba(255, 42, 95, 0.14)'
+          : 'rgba(255, 42, 95, 0.18)';
+        ctx.beginPath();
+        ctx.moveTo(xStart, sl.y);
+        ctx.lineTo(xEnd, sl.y);
+        ctx.lineTo(nxEnd, nextSl.y);
+        ctx.lineTo(nxStart, nextSl.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _renderDecisionGate(ctx, forkWorldS, forkY, seq, selected, locked, dangerBranch = null) {
       const sl = this.getSliceAtWorldS(forkWorldS);
 
       // Approach warning arrows on MAIN road below the fork
-      for (let offset = 38; offset <= 114; offset += 38) {
+      for (let offset = 38; offset <= 152; offset += 38) {
         const arrowY = forkY + offset;
         if (arrowY < -10 || arrowY > this.height + 10) {
           continue;
         }
-        ctx.strokeStyle =
-          selected === 'left'
-            ? 'rgba(0, 229, 255, 0.85)'
-            : 'rgba(0, 229, 255, 0.32)';
-        ctx.lineWidth = selected === 'left' ? 3 : 2;
-        ctx.beginPath();
-        ctx.moveTo(sl.centerX - 36, arrowY + 8);
-        ctx.lineTo(sl.centerX - 48, arrowY - 4);
-        ctx.lineTo(sl.centerX - 32, arrowY - 4);
-        ctx.stroke();
 
-        ctx.strokeStyle =
-          selected === 'right'
+        const leftDangerous = dangerBranch === 'left';
+        const rightDangerous = dangerBranch === 'right';
+
+        ctx.strokeStyle = leftDangerous
+          ? 'rgba(255, 42, 95, 0.92)'
+          : selected === 'left'
+            ? 'rgba(0, 229, 255, 0.85)'
+            : 'rgba(0, 229, 255, 0.35)';
+        ctx.lineWidth = leftDangerous || selected === 'left' ? 3 : 2;
+        if (leftDangerous) {
+          // Hazard X glyph on left approach
+          ctx.beginPath();
+          ctx.moveTo(sl.centerX - 48, arrowY - 6);
+          ctx.lineTo(sl.centerX - 34, arrowY + 8);
+          ctx.moveTo(sl.centerX - 34, arrowY - 6);
+          ctx.lineTo(sl.centerX - 48, arrowY + 8);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(sl.centerX - 36, arrowY + 8);
+          ctx.lineTo(sl.centerX - 48, arrowY - 4);
+          ctx.lineTo(sl.centerX - 32, arrowY - 4);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = rightDangerous
+          ? 'rgba(255, 42, 95, 0.92)'
+          : selected === 'right'
             ? 'rgba(255, 77, 109, 0.85)'
-            : 'rgba(255, 77, 109, 0.32)';
-        ctx.lineWidth = selected === 'right' ? 3 : 2;
-        ctx.beginPath();
-        ctx.moveTo(sl.centerX + 36, arrowY + 8);
-        ctx.lineTo(sl.centerX + 48, arrowY - 4);
-        ctx.lineTo(sl.centerX + 32, arrowY - 4);
-        ctx.stroke();
+            : 'rgba(255, 77, 109, 0.35)';
+        ctx.lineWidth = rightDangerous || selected === 'right' ? 3 : 2;
+        if (rightDangerous) {
+          ctx.beginPath();
+          ctx.moveTo(sl.centerX + 34, arrowY - 6);
+          ctx.lineTo(sl.centerX + 48, arrowY + 8);
+          ctx.moveTo(sl.centerX + 48, arrowY - 6);
+          ctx.lineTo(sl.centerX + 34, arrowY + 8);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(sl.centerX + 36, arrowY + 8);
+          ctx.lineTo(sl.centerX + 48, arrowY - 4);
+          ctx.lineTo(sl.centerX + 32, arrowY - 4);
+          ctx.stroke();
+        }
       }
 
       if (forkY < -20 || forkY > this.height + 20) {
@@ -727,7 +872,9 @@
       // Dashed decision gate bar
       ctx.strokeStyle = locked
         ? 'rgba(148, 163, 184, 0.48)'
-        : 'rgba(255, 183, 3, 0.88)';
+        : dangerBranch
+          ? 'rgba(255, 42, 95, 0.95)'
+          : 'rgba(255, 183, 3, 0.88)';
       ctx.lineWidth = 2;
       ctx.setLineDash([8, 6]);
       ctx.beginPath();
@@ -737,7 +884,7 @@
       ctx.setLineDash([]);
 
       // Fork apex diamond
-      ctx.fillStyle = '#ffb703';
+      ctx.fillStyle = dangerBranch ? '#ff2a5f' : '#ffb703';
       ctx.beginPath();
       ctx.moveTo(sl.centerX, forkY - 8);
       ctx.lineTo(sl.centerX + 7, forkY);
@@ -746,14 +893,13 @@
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = locked ? '#cbd5e1' : '#ffb703';
-      ctx.font = '700 10px Consolas, ui-monospace, monospace';
+      ctx.fillStyle = dangerBranch ? '#ffccd5' : locked ? '#cbd5e1' : '#ffb703';
+      ctx.font = '800 10px Consolas, ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(
-        `${seq.label} // ${locked ? 'LOCKED' : 'DECISION'}`,
-        sl.centerX,
-        forkY - 11
-      );
+      const labelText = dangerBranch
+        ? `⚠ DANGER ${dangerBranch.toUpperCase()} // TAKE ${dangerBranch === 'left' ? 'RIGHT ▶' : '◀ LEFT'}`
+        : `${seq.label} // ${locked ? 'LOCKED' : 'DECISION'}`;
+      ctx.fillText(labelText, sl.centerX, forkY - 11);
     }
 
     _renderMedianDetails(ctx, slices) {

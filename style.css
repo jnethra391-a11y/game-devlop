@@ -372,6 +372,35 @@ body {
   cursor: not-allowed;
 }
 
+.route-pill.is-danger {
+  border-color: #ff2a5f;
+  box-shadow: 0 0 12px rgba(255, 42, 95, 0.45);
+  color: #fda4af;
+}
+
+.route-pill--override {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(14, 165, 233, 0.18);
+  color: #7dd3fc;
+}
+
+.route-pill--override:hover {
+  border-color: #38bdf8;
+  color: #f0f9ff;
+}
+
+.route-pill--override.is-disabled {
+  opacity: 0.42;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--text-muted);
+}
+
+.tutorial-banner.is-danger {
+  border-color: rgba(255, 42, 95, 0.78);
+  background: rgba(69, 10, 24, 0.88);
+  color: #fecdd3;
+}
+
 .route-lock-chip {
   padding: 3px 8px;
   border-radius: 999px;

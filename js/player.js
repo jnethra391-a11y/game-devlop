@@ -190,6 +190,8 @@
         sequenceLabel: splitCtx.sequenceLabel,
         distanceToSplit: splitCtx.distanceToSplit,
         distanceToMerge: splitCtx.distanceToMerge,
+        dangerBranch: splitCtx.dangerBranch || null,
+        activeDangerBranch: splitCtx.activeDangerBranch || null,
       };
     }
 
@@ -265,12 +267,18 @@
         }
       }
 
+      // Scale lateral responsiveness seamlessly for high-speed levels
+      const steerScale = Math.max(1, Number(options.steerScale) || 1);
+      const effectiveMaxSteer = this.maxSteerSpeed * steerScale;
+      const effectiveAccel = this.steerAcceleration * steerScale;
+      const effectiveDamping = this.steerDamping * Math.sqrt(steerScale);
+
       // Compute horizontal velocity from manual steering, route glide, or pre-split guide
       if (steerDir !== 0) {
-        this.vx += steerDir * this.steerAcceleration * dt;
+        this.vx += steerDir * effectiveAccel * dt;
         this.vx = Math.max(
-          -this.maxSteerSpeed,
-          Math.min(this.maxSteerSpeed, this.vx)
+          -effectiveMaxSteer,
+          Math.min(effectiveMaxSteer, this.vx)
         );
       } else if (allowControl && !this.routeLocked && this._routeGlideActive) {
         const targetCenter =
@@ -286,13 +294,13 @@
           this._routeGlideActive = false;
         } else {
           const desiredVx = Math.max(
-            -this.maxSteerSpeed,
-            Math.min(this.maxSteerSpeed, dx * 7.5)
+            -effectiveMaxSteer,
+            Math.min(effectiveMaxSteer, dx * 7.5 * steerScale)
           );
-          this.vx += (desiredVx - this.vx) * Math.min(1, dt * 16);
+          this.vx += (desiredVx - this.vx) * Math.min(1, dt * 16 * steerScale);
         }
       } else {
-        const decay = Math.exp(-this.steerDamping * dt);
+        const decay = Math.exp(-effectiveDamping * dt);
         this.vx *= decay;
         if (Math.abs(this.vx) < 2) {
           this.vx = 0;
@@ -326,7 +334,7 @@
           const forkMaxX = probeSlice.centerX - safeInset - this.width;
           const dynamicMaxX = openMaxX + (forkMaxX - openMaxX) * wedgeT;
           if (this.x > forkMaxX) {
-            this.x += (forkMaxX - this.x) * Math.min(1, dt * 8);
+            this.x += (forkMaxX - this.x) * Math.min(1, dt * 8 * steerScale);
           }
           if (this.x > dynamicMaxX) {
             this.x = dynamicMaxX;
@@ -339,7 +347,7 @@
           const forkMinX = probeSlice.centerX + safeInset;
           const dynamicMinX = openMinX + (forkMinX - openMinX) * wedgeT;
           if (this.x < forkMinX) {
-            this.x += (forkMinX - this.x) * Math.min(1, dt * 8);
+            this.x += (forkMinX - this.x) * Math.min(1, dt * 8 * steerScale);
           }
           if (this.x < dynamicMinX) {
             this.x = dynamicMinX;
