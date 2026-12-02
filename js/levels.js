@@ -4,9 +4,9 @@
   const SplitTrack = (global.SplitTrack = global.SplitTrack || {});
 
   /**
-   * LevelRegistry defines deterministic circuit configurations.
-   * Level 1 serves as a guided Track Introduction teaching steering,
-   * left/right route selection, merging, and basic obstacle avoidance.
+   * LevelRegistry defines independent, deterministic circuit configurations.
+   * Level 1: Guided Track Introduction.
+   * Level 2: Environmental Challenges with switches, hazard gates, and strict resource caps.
    */
   const LEVELS = [
     {
@@ -25,12 +25,18 @@
         timeLimit: 65,
         targetDistance: 1500,
         maxEnergy: 100,
+        boostDrainRate: 26,
+        energyRegenRate: 12,
+        overrideCost: 0,
         lowEnergyPercent: 25,
         lowTimeSeconds: 10,
         lowHealthThreshold: 1,
         decisionBonus: 250,
         collisionPenalty: 80,
         distanceScorePerMeter: 2,
+      },
+      environmentalConfig: {
+        enabled: false,
       },
       obstacleConfig: {
         isGuidedIntro: true,
@@ -77,10 +83,10 @@
       },
     },
     {
-      id: 'amber-expressway',
-      name: 'SECTOR 02 // SOLAR OVERPASS',
+      id: 'environmental-challenges',
+      name: 'SECTOR 02 // REACTOR OVERPASS',
       briefing:
-        'High-speed overpass with tight splits, moving patrols, and rapid merges.',
+        'Strict 80 Energy cap! Hit track switches to disarm Laser Gates, or spend 25 Energy with EMP PULSE [F].',
       baseSpeed: 340,
       splitLanesPerSide: 2,
       asphaltColor: '#191825',
@@ -89,9 +95,12 @@
       accentColor: '#ffb703',
       warningColor: '#fb5607',
       rules: {
-        timeLimit: 75,
-        targetDistance: 2800,
-        maxEnergy: 120,
+        timeLimit: 65,
+        targetDistance: 2200,
+        maxEnergy: 80,
+        boostDrainRate: 32,
+        energyRegenRate: 3.5,
+        overrideCost: 25,
         lowEnergyPercent: 25,
         lowTimeSeconds: 12,
         lowHealthThreshold: 1,
@@ -99,11 +108,16 @@
         collisionPenalty: 150,
         distanceScorePerMeter: 3,
       },
+      environmentalConfig: {
+        enabled: true,
+        switchBonus: 150,
+        pulseRangeS: 720,
+      },
       obstacleConfig: {
         isGuidedIntro: false,
-        spawnSpacing: 265,
+        spawnSpacing: 255,
         movingSpeed: 135,
-        movingChance: 0.36,
+        movingChance: 0.38,
         heavyHazardChance: 0.55,
         rewardDensity: 0.85,
         difficulty: 2,
@@ -112,31 +126,31 @@
         branchWidth: 192,
         sequences: [
           {
-            id: 'solar-rapid-split',
-            label: 'RAPID FORK',
+            id: 'reactor-fork-1',
+            label: 'REACTOR FORK',
             mainLength: 340,
             splitLength: 380,
-            branchLength: 720,
+            branchLength: 740,
             mergeLength: 420,
             halfGap: 102,
           },
           {
-            id: 'solar-twin-bridge',
-            label: 'TWIN BRIDGE',
-            mainLength: 420,
-            splitLength: 500,
-            branchLength: 920,
+            id: 'reactor-twin-grid',
+            label: 'LASER CHASM',
+            mainLength: 400,
+            splitLength: 480,
+            branchLength: 900,
             mergeLength: 360,
             halfGap: 120,
           },
           {
-            id: 'solar-chicane-merge',
-            label: 'APEX MERGE',
+            id: 'reactor-apex-merge',
+            label: 'PLASMA MERGE',
             mainLength: 300,
             splitLength: 440,
-            branchLength: 520,
-            mergeLength: 540,
-            halfGap: 92,
+            branchLength: 560,
+            mergeLength: 520,
+            halfGap: 94,
           },
         ],
       },

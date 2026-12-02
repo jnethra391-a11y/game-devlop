@@ -71,6 +71,21 @@
       healAmount: 1,
       color: '#22c55e',
     },
+    laser_gate: {
+      category: 'hazard',
+      shape: 'rect',
+      width: 146,
+      height: 16,
+      damage: 1,
+      color: '#ff2a5f',
+    },
+    switch: {
+      category: 'pickup',
+      shape: 'circle',
+      radius: 17,
+      scoreBonus: 150,
+      color: '#38bdf8',
+    },
   });
 
   /**
@@ -87,6 +102,7 @@
       this._waveIndex = 0;
       this._animClock = 0;
       this._rngState = 1337;
+      this.environmentalEnabled = false;
       this.config = { ...DEFAULT_OBSTACLE_CONFIG };
     }
 
@@ -97,6 +113,11 @@
     setLevel(levelConfig) {
       const cfg =
         (levelConfig && levelConfig.obstacleConfig) || DEFAULT_OBSTACLE_CONFIG;
+      this.environmentalEnabled = Boolean(
+        levelConfig &&
+          levelConfig.environmentalConfig &&
+          levelConfig.environmentalConfig.enabled
+      );
       this.config = {
         isGuidedIntro: Boolean(cfg.isGuidedIntro),
         safeDistanceMeters: Number(cfg.safeDistanceMeters) || 0,
@@ -191,6 +212,11 @@
           config.boostDuration !== undefined
             ? config.boostDuration
             : spec.boostDuration || 0,
+        active: config.active !== undefined ? Boolean(config.active) : true,
+        switchGroup: config.switchGroup || null,
+        targetGroup: config.targetGroup || null,
+        alternateGroup: config.alternateGroup || null,
+        switchAction: config.switchAction || 'deactivate',
         color: config.color || spec.color,
         hit: false,
         collected: false,
@@ -334,6 +360,91 @@
     }
 
     /**
+     * Activates, deactivates, or toggles hazards belonging to switch groups.
+     * @param {string} targetGroup
+     * @param {'deactivate'|'activate'|'toggle'} [action='deactivate']
+     * @param {string|null} [alternateGroup=null]
+     * @returns {{deactivated: number, activated: number, affectedItems: Array<object>}}
+     */
+    applySwitch(targetGroup, action = 'deactivate', alternateGroup = null) {
+      let deactivated = 0;
+      let activated = 0;
+      const affectedItems = [];
+
+      for (let i = 0; i < this.items.length; i += 1) {
+        const item = this.items[i];
+        if (item.kind !== 'laser_gate') {
+          continue;
+        }
+        if (targetGroup && item.switchGroup === targetGroup) {
+          const nextActive =
+            action === 'activate'
+              ? true
+              : action === 'toggle'
+                ? !item.active
+                : false;
+          if (item.active !== nextActive) {
+            item.active = nextActive;
+            if (nextActive) {
+              activated += 1;
+            } else {
+              deactivated += 1;
+            }
+            affectedItems.push(item);
+          }
+        } else if (alternateGroup && item.switchGroup === alternateGroup) {
+          const nextAlt = action === 'toggle' ? !item.active : true;
+          if (item.active !== nextAlt) {
+            item.active = nextAlt;
+            if (nextAlt) {
+              activated += 1;
+            } else {
+              deactivated += 1;
+            }
+            affectedItems.push(item);
+          }
+        }
+      }
+
+      return { deactivated, activated, affectedItems };
+    }
+
+    /**
+     * Deactivates armed laser gates within rangeS ahead of fromWorldS (EMP Pulse).
+     * @param {number} fromWorldS
+     * @param {number} [rangeS=720]
+     * @returns {Array<object>} Deactivated gates
+     */
+    pulseDeactivateAhead(fromWorldS, rangeS = 720) {
+      const deactivatedGates = [];
+      for (let i = 0; i < this.items.length; i += 1) {
+        const item = this.items[i];
+        if (
+          item.kind === 'laser_gate' &&
+          item.active &&
+          item.worldS >= fromWorldS - 40 &&
+          item.worldS <= fromWorldS + rangeS
+        ) {
+          item.active = false;
+          deactivatedGates.push(item);
+        }
+      }
+      return deactivatedGates;
+    }
+
+    /**
+     * Returns whether at least one armed laser gate is active on the track.
+     */
+    hasActiveEnvironmentalHazards() {
+      for (let i = 0; i < this.items.length; i += 1) {
+        if (this.items[i].kind === 'laser_gate' && this.items[i].active) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /**
      * Spawns asymmetrical patterns & distinct rewards across Left and Right tracks.
      */
     _spawnSplitWave(worldS, slice, introPhase = 'full') {
@@ -354,6 +465,44 @@
           'reward-convoy',
           !highRewardLeft ? 'boost' : 'coin'
         );
+        return;
+      }
+
+      if (this.environmentalEnabled) {
+        // Level 2: distinct environmental risks per route (Laser/Switch vs Heavy Blockade + Energy)
+        const laserBranch = highRewardLeft ? 'left' : 'right';
+        const blockadeBranch = highRewardLeft ? 'right' : 'left';
+        const groupId = `gate-seq-${slice.sequenceIndex}-w-${this._waveIndex}`;
+        const switchLane = (this._waveIndex % 2 === 0 ? -1 : 1) * 46;
+
+        // Environmental Switch Pad ahead of an armed Laser Gate on laserBranch
+        this.addObstacle({
+          kind: 'switch',
+          branch: laserBranch,
+          worldS: worldS - 55,
+          laneOffset: switchLane,
+          targetGroup: groupId,
+          switchAction: 'deactivate',
+        });
+        this.addObstacle({
+          kind: 'laser_gate',
+          branch: laserBranch,
+          worldS: worldS + 115,
+          laneOffset: 0,
+          active: true,
+          switchGroup: groupId,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: laserBranch,
+          worldS: worldS + 165,
+          laneOffset: switchLane,
+        });
+
+        // Alternate branch: Heavy physical obstacle / moving patrol + scarce Boost Energy
+        const altPattern =
+          this._waveIndex % 2 === 0 ? 'moving-sweep' : 'roadblock-pass';
+        this._spawnBranchPattern(worldS + 20, blockadeBranch, altPattern, 'boost');
         return;
       }
 
@@ -397,6 +546,38 @@
 
       const roll = this._nextRand();
       const side = roll < 0.5 ? -1 : 1;
+
+      if (this.environmentalEnabled && this._waveIndex % 2 === 1) {
+        // Strategic main-road toggle switch: flips left vs right gates ahead
+        const grpA = `main-gate-a-${this._waveIndex}`;
+        const grpB = `main-gate-b-${this._waveIndex}`;
+        this.addObstacle({
+          kind: 'switch',
+          branch: 'main',
+          worldS: worldS - 50,
+          laneOffset: side * 85,
+          targetGroup: grpA,
+          alternateGroup: grpB,
+          switchAction: 'toggle',
+        });
+        this.addObstacle({
+          kind: 'laser_gate',
+          branch: 'main',
+          worldS: worldS + 115,
+          laneOffset: -95,
+          active: true,
+          switchGroup: grpA,
+        });
+        this.addObstacle({
+          kind: 'laser_gate',
+          branch: 'main',
+          worldS: worldS + 115,
+          laneOffset: 95,
+          active: false,
+          switchGroup: grpB,
+        });
+        return;
+      }
 
       if (introPhase === 'full' && roll < this.config.movingChance) {
         this.addObstacle({
@@ -584,6 +765,10 @@
           energyBonus: item.energyBonus,
           healAmount: item.healAmount,
           boostDuration: item.boostDuration,
+          active: item.active,
+          targetGroup: item.targetGroup,
+          alternateGroup: item.alternateGroup,
+          switchAction: item.switchAction,
           color: item.color,
           hit: item.hit,
         };
@@ -652,6 +837,12 @@
           break;
         case 'repair':
           this._drawRepairPickup(ctx, item);
+          break;
+        case 'laser_gate':
+          this._drawLaserGate(ctx, item);
+          break;
+        case 'switch':
+          this._drawSwitchPad(ctx, item);
           break;
         default:
           ctx.fillStyle = item.color;
@@ -808,6 +999,76 @@
       ctx.fillStyle = '#dcfce7';
       ctx.fillRect(-3, -8, 6, 16);
       ctx.fillRect(-8, -3, 16, 6);
+    }
+
+    _drawLaserGate(ctx, item) {
+      const cy = item.y + item.height * 0.5;
+      const isArmed = item.active !== false;
+
+      // Emitter pylons on left & right ends
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(item.x, item.y, 12, item.height);
+      ctx.fillRect(item.x + item.width - 12, item.y, 12, item.height);
+
+      if (isArmed) {
+        const flicker = 0.75 + 0.25 * Math.sin(this._animClock * 30 + item.id);
+        ctx.shadowColor = 'rgba(255, 42, 95, 0.85)';
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = `rgba(255, 42, 95, ${flicker})`;
+        ctx.fillRect(item.x + 10, cy - 4, item.width - 20, 8);
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#fff1f2';
+        ctx.fillRect(item.x + 10, cy - 1.5, item.width - 20, 3);
+
+        ctx.fillStyle = '#ffb703';
+        ctx.font = '800 9px Consolas, ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('LASER', item.x + item.width * 0.5, item.y - 3);
+      } else {
+        ctx.strokeStyle = 'rgba(34, 197, 94, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(item.x + 12, cy);
+        ctx.lineTo(item.x + item.width - 12, cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#22c55e';
+        ctx.font = '800 9px Consolas, ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('SAFE', item.x + item.width * 0.5, item.y - 3);
+      }
+
+      // Emitter tips
+      ctx.fillStyle = isArmed ? '#ff2a5f' : '#22c55e';
+      ctx.fillRect(item.x + 3, item.y + 4, 6, item.height - 8);
+      ctx.fillRect(item.x + item.width - 9, item.y + 4, 6, item.height - 8);
+    }
+
+    _drawSwitchPad(ctx, item) {
+      const pulse = 1 + 0.1 * Math.sin(this._animClock * 9 + item.id);
+      ctx.translate(item.x, item.y);
+      ctx.scale(pulse, pulse);
+
+      ctx.shadowColor = 'rgba(56, 189, 248, 0.8)';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, item.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = '800 9px Consolas, ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(item.switchAction === 'toggle' ? 'FLIP' : 'SW', 0, 0.5);
     }
 
     _roundRect(ctx, x, y, width, height, radius) {

@@ -142,7 +142,7 @@
 
       for (let i = 0; i < obstacles.length; i += 1) {
         const obs = obstacles[i];
-        if (obs.category === 'pickup') {
+        if (obs.category === 'pickup' || obs.active === false) {
           continue;
         }
         const obsId = obs.id !== undefined ? obs.id : obs.ref || i;
@@ -224,6 +224,9 @@
             energyBonus: item.energyBonus || 0,
             healAmount: item.healAmount || 0,
             boostDuration: item.boostDuration || 0,
+            targetGroup: item.targetGroup || null,
+            alternateGroup: item.alternateGroup || null,
+            switchAction: item.switchAction || 'deactivate',
             color: item.color || '#ffb703',
             ref: item.ref,
           });
