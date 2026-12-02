@@ -112,6 +112,10 @@
         selectedRoute: this.selectedRoute,
         routeLocked: this.routeLocked,
         isSplit: splitCtx.isSplit,
+        isDecisionWindow: splitCtx.isDecisionWindow,
+        sequenceIndex: splitCtx.sequenceIndex,
+        sequenceCount: splitCtx.sequenceCount,
+        sequenceLabel: splitCtx.sequenceLabel,
         distanceToSplit: splitCtx.distanceToSplit,
         distanceToMerge: splitCtx.distanceToMerge,
       };
@@ -226,18 +230,40 @@
 
       this.x += this.vx * dt;
 
-      // Pre-split smooth alignment before the fork apex hits the car
-      if (!splitCtx.isSplit && splitCtx.distanceToSplit <= 150) {
-        const safeInset = this.track.curbWidth + 10;
+      // Pre-split smooth wedge alignment: guarantees the car cannot get stuck between branches
+      if (!splitCtx.isSplit && splitCtx.distanceToSplit <= 140) {
+        const safeInset = this.track.curbWidth + 9;
+        const wedgeWindow = 110;
+        const wedgeT =
+          splitCtx.distanceToSplit <= wedgeWindow
+            ? 1 - Math.max(0, splitCtx.distanceToSplit / wedgeWindow)
+            : 0;
+
         if (this.selectedRoute === 'left') {
-          const limitRight = probeSlice.centerX - safeInset - this.width;
-          if (this.x > limitRight) {
-            this.x += (limitRight - this.x) * Math.min(1, dt * 10);
+          const openMaxX = probeSlice.rightOuterX - safeInset - this.width;
+          const forkMaxX = probeSlice.centerX - safeInset - this.width;
+          const dynamicMaxX = openMaxX + (forkMaxX - openMaxX) * wedgeT;
+          if (this.x > forkMaxX) {
+            this.x += (forkMaxX - this.x) * Math.min(1, dt * 8);
+          }
+          if (this.x > dynamicMaxX) {
+            this.x = dynamicMaxX;
+            if (this.vx > 0) {
+              this.vx = 0;
+            }
           }
         } else {
-          const limitLeft = probeSlice.centerX + safeInset;
-          if (this.x < limitLeft) {
-            this.x += (limitLeft - this.x) * Math.min(1, dt * 10);
+          const openMinX = probeSlice.leftOuterX + safeInset;
+          const forkMinX = probeSlice.centerX + safeInset;
+          const dynamicMinX = openMinX + (forkMinX - openMinX) * wedgeT;
+          if (this.x < forkMinX) {
+            this.x += (forkMinX - this.x) * Math.min(1, dt * 8);
+          }
+          if (this.x < dynamicMinX) {
+            this.x = dynamicMinX;
+            if (this.vx < 0) {
+              this.vx = 0;
+            }
           }
         }
       }

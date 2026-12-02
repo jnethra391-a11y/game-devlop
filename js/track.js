@@ -3,24 +3,25 @@
 
   const SplitTrack = (global.SplitTrack = global.SplitTrack || {});
 
-  /**
-   * Repeatable segment blueprint for one full Split Track cycle.
-   * Each cycle transitions seamlessly: MAIN -> SPLIT_OUT -> SPLIT -> MERGE_IN.
-   */
-  const TRACK_SEGMENTS = Object.freeze([
-    { type: 'MAIN', length: 480 },
-    { type: 'SPLIT_OUT', length: 520 },
-    { type: 'SPLIT', length: 760 },
-    { type: 'MERGE_IN', length: 520 },
-  ]);
+  const DEFAULT_TRACK_CONFIG = Object.freeze({
+    branchWidth: 200,
+    sequences: [
+      {
+        id: 'default-fork',
+        label: 'FORK 01',
+        mainLength: 460,
+        splitLength: 480,
+        branchLength: 640,
+        mergeLength: 480,
+        halfGap: 92,
+      },
+    ],
+  });
 
-  const CYCLE_LENGTH = TRACK_SEGMENTS.reduce((sum, seg) => sum + seg.length, 0);
-  const SPLIT_START_S = TRACK_SEGMENTS[0].length;
-
   /**
-   * Track generates continuous, repeatable split-and-merge road geometry,
-   * renders smooth curved left/right branches with route-selection visuals,
-   * and exposes exact branch detection and decision-point distance.
+   * Track is a deterministic, configurable dynamic split-and-merge road engine.
+   * Supports multiple branching sequences per level with varying split, branch,
+   * lateral gap, and merge distances while preserving C1 curve continuity.
    */
   class Track {
     /**
@@ -41,24 +42,178 @@
       this.pylonSpacing = 120;
       this.sliceStep = 8;
 
-      this.segments = TRACK_SEGMENTS;
-      this.cycleLength = CYCLE_LENGTH;
-      this.splitStartS = SPLIT_START_S;
+      this.sequences = [];
+      this.segments = [];
+      this.cycleLength = 0;
       this.level = SplitTrack.LevelRegistry.getByIndex(0);
+
+      this.setLevel(this.level);
     }
 
     /**
-     * Applies a level configuration to the track.
+     * Applies a level configuration and deterministically compiles its track sequences.
      * @param {object} levelConfig
      */
     setLevel(levelConfig) {
       if (levelConfig) {
         this.level = levelConfig;
       }
+      const config =
+        (this.level && this.level.trackConfig) || DEFAULT_TRACK_CONFIG;
+      this.configure(config);
     }
 
     /**
-     * Resets scroll distance cleanly to the start of a MAIN segment.
+     * Deterministically builds continuous segments from a track configuration.
+     * @param {{branchWidth?: number, sequences?: Array<object>}} config
+     */
+    configure(config = DEFAULT_TRACK_CONFIG) {
+      const safeBranchWidth = Math.max(
+        140,
+        Math.min(240, Number(config.branchWidth) || 200)
+      );
+      this.branchWidth = safeBranchWidth;
+
+      const rawSequences =
+        Array.isArray(config.sequences) && config.sequences.length > 0
+          ? config.sequences
+          : DEFAULT_TRACK_CONFIG.sequences;
+
+      const compiledSequences = [];
+      const compiledSegments = [];
+      let cursor = 0;
+      let peakHalfGap = 0;
+
+      // Clamp lateral gap so branches stay comfortably inside the logical canvas
+      const maxAllowedHalfGap = Math.max(
+        48,
+        Math.floor(this.width * 0.5 - this.branchWidth - this.shoulderWidth - 18)
+      );
+
+      for (let i = 0; i < rawSequences.length; i += 1) {
+        const seq = rawSequences[i] || {};
+        const mainLength = Math.max(180, Number(seq.mainLength) || 420);
+        const splitLength = Math.max(220, Number(seq.splitLength) || 460);
+        const branchLength = Math.max(200, Number(seq.branchLength) || 600);
+        const mergeLength = Math.max(220, Number(seq.mergeLength) || 460);
+        const halfGap = Math.max(
+          48,
+          Math.min(maxAllowedHalfGap, Number(seq.halfGap) || 92)
+        );
+        peakHalfGap = Math.max(peakHalfGap, halfGap);
+
+        const seqStartS = cursor;
+        const splitStartS = seqStartS + mainLength;
+        const branchStartS = splitStartS + splitLength;
+        const mergeStartS = branchStartS + branchLength;
+        const mergeEndS = mergeStartS + mergeLength;
+        const label = seq.label || `FORK ${String(i + 1).padStart(2, '0')}`;
+
+        const seqMeta = {
+          index: i,
+          id: seq.id || `seq-${i + 1}`,
+          label,
+          mainLength,
+          splitLength,
+          branchLength,
+          mergeLength,
+          halfGap,
+          startS: seqStartS,
+          splitStartS,
+          mergeStartS,
+          mergeEndS,
+        };
+        compiledSequences.push(seqMeta);
+
+        compiledSegments.push(
+          {
+            type: 'MAIN',
+            sequenceIndex: i,
+            label,
+            startS: seqStartS,
+            endS: splitStartS,
+            length: mainLength,
+            halfGap,
+            splitStartS,
+            mergeEndS,
+          },
+          {
+            type: 'SPLIT_OUT',
+            sequenceIndex: i,
+            label,
+            startS: splitStartS,
+            endS: branchStartS,
+            length: splitLength,
+            halfGap,
+            splitStartS,
+            mergeEndS,
+          },
+          {
+            type: 'SPLIT',
+            sequenceIndex: i,
+            label,
+            startS: branchStartS,
+            endS: mergeStartS,
+            length: branchLength,
+            halfGap,
+            splitStartS,
+            mergeEndS,
+          },
+          {
+            type: 'MERGE_IN',
+            sequenceIndex: i,
+            label,
+            startS: mergeStartS,
+            endS: mergeEndS,
+            length: mergeLength,
+            halfGap,
+            splitStartS,
+            mergeEndS,
+          }
+        );
+
+        cursor = mergeEndS;
+      }
+
+      this.sequences = compiledSequences;
+      this.segments = compiledSegments;
+      this.cycleLength = cursor;
+      this.maxHalfGap = peakHalfGap;
+    }
+
+    /**
+     * Generates deterministic branching sequences from a numeric seed.
+     * Useful for procedural yet reproducible level variants.
+     * @param {number} seed
+     * @param {number} [count=3]
+     * @returns {Array<object>}
+     */
+    static generateSeededSequences(seed, count = 3) {
+      let state = (Number(seed) || 1) >>> 0;
+      const nextRand = () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+
+      const sequences = [];
+      for (let i = 0; i < count; i += 1) {
+        sequences.push({
+          id: `seeded-${seed}-${i + 1}`,
+          label: `SECTOR FORK ${i + 1}`,
+          mainLength: Math.round(300 + nextRand() * 220),
+          splitLength: Math.round(360 + nextRand() * 200),
+          branchLength: Math.round(440 + nextRand() * 440),
+          mergeLength: Math.round(360 + nextRand() * 200),
+          halfGap: Math.round(80 + nextRand() * 38),
+        });
+      }
+      return sequences;
+    }
+
+    /**
+     * Resets scroll distance cleanly to the start of the first MAIN segment.
      */
     reset() {
       this.distance = 0;
@@ -84,48 +239,48 @@
 
     /**
      * Computes exact road geometry and tangent slope at any continuous world distance s.
-     * Uses C1-smooth cosine curves so segments join with zero gaps or kinks.
+     * Uses C1-smooth cosine curves per segment so different split/merge distances join seamlessly.
      * @param {number} worldS
      */
     getSliceAtWorldS(worldS) {
       const cycleS =
         ((worldS % this.cycleLength) + this.cycleLength) % this.cycleLength;
 
-      let cursor = 0;
-      let segmentType = 'MAIN';
-      let localT = 0;
-
+      let activeSeg = this.segments[0];
       for (let i = 0; i < this.segments.length; i += 1) {
         const seg = this.segments[i];
-        if (cycleS < cursor + seg.length || i === this.segments.length - 1) {
-          segmentType = seg.type;
-          localT = Math.max(0, Math.min(1, (cycleS - cursor) / seg.length));
+        if (cycleS < seg.endS || i === this.segments.length - 1) {
+          activeSeg = seg;
           break;
         }
-        cursor += seg.length;
       }
+
+      const localT = Math.max(
+        0,
+        Math.min(1, (cycleS - activeSeg.startS) / activeSeg.length)
+      );
 
       let splitFactor = 0;
       let dSplitDs = 0;
 
-      if (segmentType === 'MAIN') {
+      if (activeSeg.type === 'MAIN') {
         splitFactor = 0;
         dSplitDs = 0;
-      } else if (segmentType === 'SPLIT_OUT') {
+      } else if (activeSeg.type === 'SPLIT_OUT') {
         splitFactor = 0.5 * (1 - Math.cos(Math.PI * localT));
-        const segLen = this.segments[1].length;
-        dSplitDs = (0.5 * Math.PI * Math.sin(Math.PI * localT)) / segLen;
-      } else if (segmentType === 'SPLIT') {
+        dSplitDs =
+          (0.5 * Math.PI * Math.sin(Math.PI * localT)) / activeSeg.length;
+      } else if (activeSeg.type === 'SPLIT') {
         splitFactor = 1;
         dSplitDs = 0;
-      } else if (segmentType === 'MERGE_IN') {
+      } else if (activeSeg.type === 'MERGE_IN') {
         splitFactor = 0.5 * (1 + Math.cos(Math.PI * localT));
-        const segLen = this.segments[3].length;
-        dSplitDs = (-0.5 * Math.PI * Math.sin(Math.PI * localT)) / segLen;
+        dSplitDs =
+          (-0.5 * Math.PI * Math.sin(Math.PI * localT)) / activeSeg.length;
       }
 
       const centerX = this.width * 0.5;
-      const halfGap = this.maxHalfGap * splitFactor;
+      const halfGap = activeSeg.halfGap * splitFactor;
       const branchW = this.branchWidth;
 
       const leftInnerX = centerX - halfGap;
@@ -133,12 +288,15 @@
       const rightInnerX = centerX + halfGap;
       const rightOuterX = rightInnerX + branchW;
 
-      const curveRate = this.maxHalfGap * dSplitDs;
+      const curveRate = activeSeg.halfGap * dSplitDs;
 
       return {
         worldS,
         cycleS,
-        segmentType,
+        segment: activeSeg,
+        segmentType: activeSeg.type,
+        sequenceIndex: activeSeg.sequenceIndex,
+        sequenceLabel: activeSeg.label,
         localT,
         splitFactor,
         halfGap,
@@ -163,32 +321,49 @@
     }
 
     /**
-     * Returns decision-point timing and split state relative to screenY.
+     * Returns decision-point timing, sequence metadata, and split state relative to screenY.
      * @param {number} screenY
      */
     getSplitContext(screenY) {
       const slice = this.getSliceAtScreenY(screenY);
+      const seg = slice.segment;
       const isSplit = slice.halfGap > 2;
-      const distanceToSplit = isSplit
-        ? 0
-        : Math.max(0, this.splitStartS - slice.cycleS);
-      const distanceToMerge = isSplit
-        ? Math.max(0, this.cycleLength - slice.cycleS)
-        : 0;
+
+      let distanceToSplit = 0;
+      let distanceToMerge = 0;
+      let upcomingSequence = this.sequences[seg.sequenceIndex] || this.sequences[0];
+
+      if (isSplit) {
+        distanceToSplit = 0;
+        distanceToMerge = Math.max(0, seg.mergeEndS - slice.cycleS);
+      } else if (seg.type === 'MAIN') {
+        distanceToSplit = Math.max(0, seg.splitStartS - slice.cycleS);
+      } else if (seg.type === 'SPLIT_OUT') {
+        distanceToSplit = 0;
+      } else {
+        // End tail of MERGE_IN: next split belongs to the following sequence
+        const nextIdx = (seg.sequenceIndex + 1) % this.sequences.length;
+        upcomingSequence = this.sequences[nextIdx];
+        distanceToSplit =
+          Math.max(0, seg.mergeEndS - slice.cycleS) +
+          upcomingSequence.mainLength;
+      }
 
       return {
         slice,
         isSplit,
         segmentType: slice.segmentType,
+        sequenceIndex: seg.sequenceIndex,
+        sequenceCount: this.sequences.length,
+        sequenceLabel: upcomingSequence.label,
         distanceToSplit,
         distanceToMerge,
-        isDecisionWindow: !isSplit && distanceToSplit <= this.splitStartS,
+        isDecisionWindow: !isSplit && distanceToSplit <= 260,
       };
     }
 
     /**
      * Returns unified or branch-specific drivable bounds at the requested screen Y.
-     * Used by Player to stay visually aligned inside valid road boundaries.
      * @param {number} [screenY]
      * @param {'left'|'right'|null} [branch]
      * @param {number} [padding=8]
@@ -235,7 +410,7 @@
     }
 
     /**
-     * Legacy-compatible geometry snapshot centered around the lower road section.
+     * Geometry snapshot centered around the lower road section.
      */
     getGeometry() {
       const slice = this.getSliceAtScreenY(this.height - 85);
@@ -264,7 +439,7 @@
     }
 
     /**
-     * Renders the complete split-and-merge racing environment onto the Canvas.
+     * Renders the complete dynamic split-and-merge racing environment onto the Canvas.
      * @param {CanvasRenderingContext2D} ctx
      * @param {{selectedRoute?: 'left'|'right', routeLocked?: boolean, showRouteFeedback?: boolean}} [routeState]
      */
@@ -332,7 +507,6 @@
       ctx.save();
       ctx.fillStyle = this.level.shoulderColor;
 
-      // Left outer shoulder
       ctx.beginPath();
       ctx.moveTo(slices[0].leftOuterX - this.shoulderWidth, slices[0].y);
       for (let i = 1; i < slices.length; i += 1) {
@@ -344,7 +518,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // Right outer shoulder
       ctx.beginPath();
       ctx.moveTo(slices[0].rightOuterX, slices[0].y);
       for (let i = 1; i < slices.length; i += 1) {
@@ -363,7 +536,6 @@
       ctx.save();
       ctx.fillStyle = this.level.asphaltColor;
 
-      // Left branch ribbon
       ctx.beginPath();
       ctx.moveTo(slices[0].leftOuterX, slices[0].y);
       for (let i = 1; i < slices.length; i += 1) {
@@ -376,7 +548,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // Right branch ribbon
       ctx.beginPath();
       ctx.moveTo(slices[0].rightInnerX, slices[0].y);
       for (let i = 1; i < slices.length; i += 1) {
@@ -393,8 +564,8 @@
     }
 
     /**
-     * Highlights the selected track branch, dims the alternate branch slightly,
-     * renders leading guide chevrons, and draws the decision-point gate line.
+     * Highlights the chosen route, dims the alternate branch, draws leading guide
+     * chevrons, and renders crisp pre-decision fork & merge indicators per sequence.
      */
     _renderRouteFeedback(ctx, slices, routeState) {
       const selected = routeState.selectedRoute === 'right' ? 'right' : 'left';
@@ -433,7 +604,7 @@
       ctx.closePath();
       ctx.fill();
 
-      // Subtle dim on non-selected branch when split
+      // Dim unselected branch
       ctx.fillStyle = 'rgba(4, 7, 14, 0.34)';
       ctx.beginPath();
       if (selected === 'left') {
@@ -456,7 +627,7 @@
       ctx.closePath();
       ctx.fill();
 
-      // Forward-pointing guide chevrons along the selected route
+      // Forward guide chevrons along selected route
       const chevronStep = 96;
       const startS = Math.floor(this.distance / chevronStep) * chevronStep;
       const endS = this.distance + this.height + chevronStep;
@@ -478,36 +649,104 @@
         ctx.stroke();
       }
 
-      // Draw crisp Decision Line gate right at the split fork apex
-      for (let i = 1; i < slices.length; i += 1) {
-        const prev = slices[i - 1];
-        const curr = slices[i];
-        if (prev.halfGap > 1 && curr.halfGap <= 1) {
-          // Wait: slices go top (higher worldS) to bottom (lower worldS),
-          // so split apex has prev (higher worldS, split) -> curr (lower worldS, main).
-          ctx.strokeStyle = locked
-            ? 'rgba(148, 163, 184, 0.45)'
-            : 'rgba(255, 183, 3, 0.78)';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([8, 6]);
-          ctx.beginPath();
-          ctx.moveTo(curr.leftOuterX + 8, curr.y);
-          ctx.lineTo(curr.rightOuterX - 8, curr.y);
-          ctx.stroke();
-          ctx.setLineDash([]);
+      // Render exact pre-decision fork gates and merge beacons for every visible sequence
+      const minCycle = Math.floor((this.distance - 80) / this.cycleLength);
+      const maxCycle = Math.floor(
+        (this.distance + this.height + 240) / this.cycleLength
+      );
 
-          ctx.fillStyle = locked ? '#94a3b8' : '#ffb703';
-          ctx.font = '700 10px Consolas, ui-monospace, monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(
-            locked ? 'ROUTE LOCKED' : 'DECISION POINT',
-            curr.centerX,
-            curr.y - 7
-          );
+      for (let c = minCycle; c <= maxCycle; c += 1) {
+        const baseS = c * this.cycleLength;
+        for (let q = 0; q < this.sequences.length; q += 1) {
+          const seq = this.sequences[q];
+          const forkWorldS = baseS + seq.splitStartS;
+          const forkY = this.height - (forkWorldS - this.distance);
+
+          if (forkY >= -40 && forkY <= this.height + 160) {
+            this._renderDecisionGate(ctx, forkWorldS, forkY, seq, selected, locked);
+          }
+
+          const mergeWorldS = baseS + seq.mergeEndS;
+          const mergeY = this.height - (mergeWorldS - this.distance);
+          if (mergeY >= -30 && mergeY <= this.height + 30) {
+            const mergeSlice = this.getSliceAtWorldS(mergeWorldS);
+            ctx.fillStyle = '#00e5ff';
+            ctx.beginPath();
+            ctx.arc(mergeSlice.centerX, mergeY, 6, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
 
       ctx.restore();
+    }
+
+    _renderDecisionGate(ctx, forkWorldS, forkY, seq, selected, locked) {
+      const sl = this.getSliceAtWorldS(forkWorldS);
+
+      // Approach warning arrows on MAIN road below the fork
+      for (let offset = 38; offset <= 114; offset += 38) {
+        const arrowY = forkY + offset;
+        if (arrowY < -10 || arrowY > this.height + 10) {
+          continue;
+        }
+        ctx.strokeStyle =
+          selected === 'left'
+            ? 'rgba(0, 229, 255, 0.85)'
+            : 'rgba(0, 229, 255, 0.32)';
+        ctx.lineWidth = selected === 'left' ? 3 : 2;
+        ctx.beginPath();
+        ctx.moveTo(sl.centerX - 36, arrowY + 8);
+        ctx.lineTo(sl.centerX - 48, arrowY - 4);
+        ctx.lineTo(sl.centerX - 32, arrowY - 4);
+        ctx.stroke();
+
+        ctx.strokeStyle =
+          selected === 'right'
+            ? 'rgba(255, 77, 109, 0.85)'
+            : 'rgba(255, 77, 109, 0.32)';
+        ctx.lineWidth = selected === 'right' ? 3 : 2;
+        ctx.beginPath();
+        ctx.moveTo(sl.centerX + 36, arrowY + 8);
+        ctx.lineTo(sl.centerX + 48, arrowY - 4);
+        ctx.lineTo(sl.centerX + 32, arrowY - 4);
+        ctx.stroke();
+      }
+
+      if (forkY < -20 || forkY > this.height + 20) {
+        return;
+      }
+
+      // Dashed decision gate bar
+      ctx.strokeStyle = locked
+        ? 'rgba(148, 163, 184, 0.48)'
+        : 'rgba(255, 183, 3, 0.88)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(sl.leftOuterX + 8, forkY);
+      ctx.lineTo(sl.rightOuterX - 8, forkY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Fork apex diamond
+      ctx.fillStyle = '#ffb703';
+      ctx.beginPath();
+      ctx.moveTo(sl.centerX, forkY - 8);
+      ctx.lineTo(sl.centerX + 7, forkY);
+      ctx.lineTo(sl.centerX, forkY + 8);
+      ctx.lineTo(sl.centerX - 7, forkY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = locked ? '#cbd5e1' : '#ffb703';
+      ctx.font = '700 10px Consolas, ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        `${seq.label} // ${locked ? 'LOCKED' : 'DECISION'}`,
+        sl.centerX,
+        forkY - 11
+      );
     }
 
     _renderMedianDetails(ctx, slices) {
@@ -532,21 +771,6 @@
         ctx.lineTo(slice.centerX, y);
         ctx.lineTo(slice.centerX + chevronW, y + 10);
         ctx.stroke();
-      }
-
-      // Highlight split apex & merge apex beacons cleanly
-      for (let i = 1; i < slices.length; i += 1) {
-        const prev = slices[i - 1];
-        const curr = slices[i];
-        if (
-          (prev.halfGap <= 1 && curr.halfGap > 1) ||
-          (prev.halfGap > 1 && curr.halfGap <= 1)
-        ) {
-          ctx.fillStyle = '#ffb703';
-          ctx.beginPath();
-          ctx.arc(curr.centerX, curr.y, 6, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
 
       ctx.restore();

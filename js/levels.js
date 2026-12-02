@@ -4,8 +4,9 @@
   const SplitTrack = (global.SplitTrack = global.SplitTrack || {});
 
   /**
-   * Foundational level/circuit configurations for Split Track Racing.
-   * Each entry defines visual palette, baseline scroll speed, and track layout parameters.
+   * LevelRegistry defines deterministic circuit configurations.
+   * Each level includes a trackConfig with multiple split-and-merge sequences
+   * featuring distinct approach, split curve, branch run, and merge distances.
    */
   const LEVELS = [
     {
@@ -18,6 +19,38 @@
       dividerColor: '#334155',
       accentColor: '#00e5ff',
       warningColor: '#ff4d6d',
+      trackConfig: {
+        branchWidth: 200,
+        sequences: [
+          {
+            id: 'neon-fork-alpha',
+            label: 'FORK ALPHA',
+            mainLength: 460,
+            splitLength: 480,
+            branchLength: 620,
+            mergeLength: 480,
+            halfGap: 88,
+          },
+          {
+            id: 'neon-wide-chasm',
+            label: 'WIDE CHASM',
+            mainLength: 360,
+            splitLength: 420,
+            branchLength: 840,
+            mergeLength: 380,
+            halfGap: 114,
+          },
+          {
+            id: 'neon-sweeper',
+            label: 'LONG SWEEPER',
+            mainLength: 520,
+            splitLength: 560,
+            branchLength: 460,
+            mergeLength: 560,
+            halfGap: 96,
+          },
+        ],
+      },
     },
     {
       id: 'amber-expressway',
@@ -29,6 +62,38 @@
       dividerColor: '#433d5c',
       accentColor: '#ffb703',
       warningColor: '#fb5607',
+      trackConfig: {
+        branchWidth: 192,
+        sequences: [
+          {
+            id: 'solar-rapid-split',
+            label: 'RAPID FORK',
+            mainLength: 340,
+            splitLength: 380,
+            branchLength: 720,
+            mergeLength: 420,
+            halfGap: 102,
+          },
+          {
+            id: 'solar-twin-bridge',
+            label: 'TWIN BRIDGE',
+            mainLength: 420,
+            splitLength: 500,
+            branchLength: 920,
+            mergeLength: 360,
+            halfGap: 120,
+          },
+          {
+            id: 'solar-chicane-merge',
+            label: 'APEX MERGE',
+            mainLength: 300,
+            splitLength: 440,
+            branchLength: 520,
+            mergeLength: 540,
+            halfGap: 92,
+          },
+        ],
+      },
     },
   ];
 

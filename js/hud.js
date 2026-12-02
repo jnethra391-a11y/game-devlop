@@ -70,6 +70,7 @@
 
       const selectedRoute = state.selectedRoute === 'right' ? 'right' : 'left';
       const routeLocked = Boolean(state.routeLocked);
+      const isDecisionWindow = Boolean(state.isDecisionWindow);
       const routeText =
         selectedRoute === 'left'
           ? `◀ LEFT · ${routeLocked ? 'LOCKED' : 'OPEN'}`
@@ -82,7 +83,12 @@
         this._cache.route = routeText;
       }
 
-      const routeKey = `${selectedRoute}:${routeLocked}`;
+      const chipLabel = routeLocked
+        ? 'LOCKED'
+        : isDecisionWindow
+          ? 'DECIDE!'
+          : 'CHOOSE';
+      const routeKey = `${selectedRoute}:${routeLocked}:${chipLabel}`;
       if (this._cache.routeKey !== routeKey) {
         if (this.els.routeLeftBtn) {
           this.els.routeLeftBtn.classList.toggle('is-selected', selectedRoute === 'left');
@@ -93,7 +99,7 @@
           this.els.routeRightBtn.classList.toggle('is-locked', routeLocked);
         }
         if (this.els.routeLockChip) {
-          this.els.routeLockChip.textContent = routeLocked ? 'LOCKED' : 'CHOOSE';
+          this.els.routeLockChip.textContent = chipLabel;
           this.els.routeLockChip.classList.toggle('is-locked', routeLocked);
         }
         this._cache.routeKey = routeKey;
