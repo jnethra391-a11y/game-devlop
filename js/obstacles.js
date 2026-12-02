@@ -4,6 +4,9 @@
   const SplitTrack = (global.SplitTrack = global.SplitTrack || {});
 
   const DEFAULT_OBSTACLE_CONFIG = Object.freeze({
+    isGuidedIntro: false,
+    safeDistanceMeters: 0,
+    introConesDistanceMeters: 0,
     spawnSpacing: 330,
     movingSpeed: 95,
     movingChance: 0.2,
@@ -95,6 +98,9 @@
       const cfg =
         (levelConfig && levelConfig.obstacleConfig) || DEFAULT_OBSTACLE_CONFIG;
       this.config = {
+        isGuidedIntro: Boolean(cfg.isGuidedIntro),
+        safeDistanceMeters: Number(cfg.safeDistanceMeters) || 0,
+        introConesDistanceMeters: Number(cfg.introConesDistanceMeters) || 0,
         spawnSpacing: Math.max(190, Number(cfg.spawnSpacing) || 330),
         movingSpeed: Math.max(40, Number(cfg.movingSpeed) || 95),
         movingChance: Math.max(0, Math.min(0.8, Number(cfg.movingChance) || 0.2)),
@@ -204,15 +210,18 @@
      * keeps every obstacle aligned to its assigned track as the road scrolls.
      * @param {number} dt Delta time in seconds
      * @param {number} speed Current road scroll speed
-     * @param {{spawnActive?: boolean}} [options]
+     * @param {{spawnActive?: boolean, distanceMeters?: number}} [options]
      */
     update(dt, speed, options = {}) {
       this._animClock += dt;
 
       if (options.spawnActive) {
+        const currentMeters = Number(options.distanceMeters) || 0;
         const spawnHorizon = this.track.distance + this.track.height + 260;
         while (this._nextSpawnS < spawnHorizon) {
-          this._spawnWaveAt(this._nextSpawnS);
+          const aheadMeters =
+            currentMeters + (this._nextSpawnS - this.track.distance) * 0.14;
+          this._spawnWaveAt(this._nextSpawnS, aheadMeters);
           this._nextSpawnS += this.config.spawnSpacing;
           this._waveIndex += 1;
         }
@@ -290,7 +299,7 @@
     /**
      * Spawns balanced patterns for either separated split branches or main road.
      */
-    _spawnWaveAt(worldS) {
+    _spawnWaveAt(worldS, aheadMeters = 9999) {
       const slice = this.track.getSliceAtWorldS(worldS);
 
       // Skip the narrow split-tip transition zone so items never straddle the apex
@@ -298,21 +307,58 @@
         return;
       }
 
+      const introPhase = this._getIntroPhase(aheadMeters);
+
       if (slice.halfGap >= 18) {
-        this._spawnSplitWave(worldS, slice);
+        this._spawnSplitWave(worldS, slice, introPhase);
       } else {
-        this._spawnMainWave(worldS, slice);
+        this._spawnMainWave(worldS, slice, introPhase);
       }
+    }
+
+    /**
+     * Determines progressive difficulty phase for guided starter levels.
+     * @returns {'safe'|'cones'|'full'}
+     */
+    _getIntroPhase(aheadMeters) {
+      if (!this.config.isGuidedIntro) {
+        return 'full';
+      }
+      if (aheadMeters < this.config.safeDistanceMeters) {
+        return 'safe';
+      }
+      if (aheadMeters < this.config.introConesDistanceMeters) {
+        return 'cones';
+      }
+      return 'full';
     }
 
     /**
      * Spawns asymmetrical patterns & distinct rewards across Left and Right tracks.
      */
-    _spawnSplitWave(worldS, slice) {
+    _spawnSplitWave(worldS, slice, introPhase = 'full') {
       const highRewardLeft =
         (slice.sequenceIndex + this._waveIndex) % 2 === 0;
-      const leftPattern = this._pickBranchPattern(highRewardLeft);
-      const rightPattern = this._pickBranchPattern(!highRewardLeft);
+
+      if (introPhase === 'safe') {
+        // Beginner-safe route choices: zero hazards, distinct rewards on Left vs Right
+        this._spawnBranchPattern(
+          worldS,
+          'left',
+          'reward-convoy',
+          highRewardLeft ? 'boost' : 'coin'
+        );
+        this._spawnBranchPattern(
+          worldS + 24,
+          'right',
+          'reward-convoy',
+          !highRewardLeft ? 'boost' : 'coin'
+        );
+        return;
+      }
+
+      const leftPattern = this._pickBranchPattern(highRewardLeft, introPhase);
+      const rightPattern = this._pickBranchPattern(!highRewardLeft, introPhase);
 
       const leftReward = highRewardLeft
         ? this._waveIndex % 3 === 0
@@ -329,17 +375,30 @@
       this._spawnBranchPattern(worldS + 32, 'right', rightPattern, rightReward);
     }
 
-    _spawnMainWave(worldS, slice) {
+    _spawnMainWave(worldS, slice, introPhase = 'full') {
       // Avoid spawning right on top of an upcoming split apex
       const distToApex = slice.segment.splitStartS - slice.cycleS;
       if (slice.segmentType === 'MAIN' && distToApex >= 0 && distToApex < 90) {
         return;
       }
 
+      if (introPhase === 'safe') {
+        // Safe starter coins guiding steering on the main road
+        const lane = (this._waveIndex % 2 === 0 ? -1 : 1) * 75;
+        this.addObstacle({ kind: 'coin', branch: 'main', worldS, laneOffset: lane });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 70,
+          laneOffset: lane,
+        });
+        return;
+      }
+
       const roll = this._nextRand();
       const side = roll < 0.5 ? -1 : 1;
 
-      if (roll < this.config.movingChance) {
+      if (introPhase === 'full' && roll < this.config.movingChance) {
         this.addObstacle({
           kind: 'moving',
           branch: 'main',
@@ -398,7 +457,10 @@
       }
     }
 
-    _pickBranchPattern(isHighReward) {
+    _pickBranchPattern(isHighReward, introPhase = 'full') {
+      if (introPhase === 'cones') {
+        return this._nextRand() < 0.55 ? 'cone-slalom' : 'barrier-clear';
+      }
       const r = this._nextRand();
       if (r < this.config.movingChance) {
         return 'moving-sweep';

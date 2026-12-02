@@ -115,6 +115,11 @@
             </button>
           </div>
 
+          <!-- Guided Tutorial Banner (shown during intro stages) -->
+          <div id="tutorial-banner" class="tutorial-banner is-hidden" role="status" aria-live="polite">
+            <span id="tutorial-text"></span>
+          </div>
+
           <!-- Mobile Touch Controls (shown on touch/mobile screens during PLAYING) -->
           <div id="touch-controls" class="touch-controls is-hidden" aria-label="Touch Controls">
             <button id="touch-left" class="touch-btn touch-btn--steer" type="button" aria-label="Steer Left">
@@ -186,10 +191,11 @@
 
           <!-- State: READY -->
           <div id="ready-screen" class="overlay overlay--ready is-hidden">
-            <div class="overlay-card">
+            <div class="overlay-card overlay-card--wide">
               <div class="brand-badge">STARTING GRID</div>
               <h2 class="overlay-heading">GET READY</h2>
-              <p id="ready-level-name" class="game-subtitle">SECTOR 01 // NEON BAY</p>
+              <p id="ready-level-name" class="game-subtitle">SECTOR 01 // TRACK INTRO</p>
+              <p id="ready-briefing" class="ready-briefing"></p>
 
               <div class="overlay-actions">
                 <button id="launch-btn" class="btn-primary" type="button">
@@ -223,14 +229,23 @@
             </div>
           </div>
 
-          <!-- State: LEVEL_COMPLETE (Placeholder) -->
+          <!-- State: LEVEL_COMPLETE (Results & Performance) -->
           <div id="level-complete-screen" class="overlay overlay--complete is-hidden">
-            <div class="overlay-card">
+            <div class="overlay-card overlay-card--wide">
               <div class="brand-badge brand-badge--amber">SECTOR CLEARED</div>
-              <h2 class="overlay-heading">LEVEL COMPLETE</h2>
-              <p id="lc-level" class="game-subtitle">SECTOR 01 // NEON BAY</p>
+              <div class="results-header">
+                <div>
+                  <h2 class="overlay-heading">LEVEL COMPLETE</h2>
+                  <p id="lc-level" class="game-subtitle">SECTOR 01 // TRACK INTRO</p>
+                </div>
+                <div class="rank-badge" aria-label="Performance Rank">
+                  <span class="hud-label">RANK</span>
+                  <span id="lc-grade" class="rank-grade">A</span>
+                </div>
+              </div>
+              <p id="lc-performance" class="performance-summary">CLEAN RUN · 0 COINS</p>
 
-              <div class="summary-grid">
+              <div class="summary-grid summary-grid--4">
                 <div class="summary-box">
                   <span class="hud-label">SCORE</span>
                   <span id="lc-score" class="hud-value hud-value--cyan">000000</span>
@@ -238,6 +253,14 @@
                 <div class="summary-box">
                   <span class="hud-label">TIME</span>
                   <span id="lc-time" class="hud-value">00:00.0</span>
+                </div>
+                <div class="summary-box">
+                  <span class="hud-label">DISTANCE</span>
+                  <span id="lc-distance" class="hud-value">0000 M</span>
+                </div>
+                <div class="summary-box">
+                  <span class="hud-label">COINS / HP</span>
+                  <span id="lc-coins" class="hud-value hud-value--amber">000 · 3/3</span>
                 </div>
               </div>
 

@@ -668,12 +668,19 @@
 
           const mergeWorldS = baseS + seq.mergeEndS;
           const mergeY = this.height - (mergeWorldS - this.distance);
-          if (mergeY >= -30 && mergeY <= this.height + 30) {
+          if (mergeY >= -30 && mergeY <= this.height + 60) {
             const mergeSlice = this.getSliceAtWorldS(mergeWorldS);
             ctx.fillStyle = '#00e5ff';
             ctx.beginPath();
             ctx.arc(mergeSlice.centerX, mergeY, 6, 0, Math.PI * 2);
             ctx.fill();
+
+            if (mergeY >= 0 && mergeY <= this.height) {
+              ctx.fillStyle = 'rgba(0, 229, 255, 0.85)';
+              ctx.font = '700 10px Consolas, ui-monospace, monospace';
+              ctx.textAlign = 'center';
+              ctx.fillText('MERGE', mergeSlice.centerX, mergeY - 10);
+            }
           }
         }
       }

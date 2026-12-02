@@ -38,6 +38,8 @@
         routeLeftBtn: elements.routeLeftBtn || null,
         routeRightBtn: elements.routeRightBtn || null,
         routeLockChip: elements.routeLockChip || null,
+        tutorialBanner: elements.tutorialBanner || null,
+        tutorialText: elements.tutorialText || null,
       };
 
       this._cache = {
@@ -54,6 +56,7 @@
         shields: '',
         healthLow: null,
         status: '',
+        tutorial: '',
       };
     }
 
@@ -191,6 +194,17 @@
       if (this.els.statusPill && this._cache.status !== statusText) {
         this.els.statusPill.textContent = statusText;
         this._cache.status = statusText;
+      }
+
+      const hint = state.tutorialHint || '';
+      if (this._cache.tutorial !== hint) {
+        if (this.els.tutorialText) {
+          this.els.tutorialText.textContent = hint;
+        }
+        if (this.els.tutorialBanner) {
+          this.els.tutorialBanner.classList.toggle('is-hidden', hint.length === 0);
+        }
+        this._cache.tutorial = hint;
       }
     }
 

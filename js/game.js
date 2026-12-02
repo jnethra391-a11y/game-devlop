@@ -165,6 +165,7 @@
       this.remainingTime = this.rules.timeLimit;
       this.distanceMeters = 0;
       this.coins = 0;
+      this.collisionsCount = 0;
       this.maxEnergy = this.rules.maxEnergy;
       this.energy = this.maxEnergy;
       this.shields = this.player.health;
@@ -257,6 +258,7 @@
       this.remainingTime = this.rules.timeLimit;
       this.distanceMeters = 0;
       this.coins = 0;
+      this.collisionsCount = 0;
       this.maxEnergy = this.rules.maxEnergy;
       this.energy = this.maxEnergy;
       this.boostPickupTimer = 0;
@@ -482,6 +484,7 @@
       });
       this.obstacles.update(dt, this.scrollSpeed, {
         spawnActive: isPlaying,
+        distanceMeters: this.distanceMeters,
       });
       this._updateEffects(dt);
 
@@ -567,6 +570,7 @@
         this.shields = this.player.health;
 
         if (dmg.damaged) {
+          this.collisionsCount += 1;
           this.score = Math.max(0, this.score - this.rules.collisionPenalty);
           this.shakeTimer = 0.28;
           this.shakeIntensity = 9;
@@ -720,8 +724,58 @@
       ctx.restore();
     }
 
+    _getTutorialHint(routeStatus) {
+      if (
+        !this.stateManager.is(GameState.PLAYING) ||
+        !(this.currentLevel.obstacleConfig && this.currentLevel.obstacleConfig.isGuidedIntro)
+      ) {
+        return '';
+      }
+      if (this.distanceMeters < 105) {
+        return 'CONTROLS: STEER WITH ← → / A D  •  HOLD SPACE TO BOOST';
+      }
+      if (!routeStatus.isSplit && this.distanceMeters < 320) {
+        return 'SPLIT AHEAD! PICK ◀ LEFT (Q) OR RIGHT (E) ▶ BEFORE THE GATE';
+      }
+      if (routeStatus.isSplit && this.distanceMeters < 380) {
+        return 'ROUTE LOCKED! FOLLOW THE BRANCH UNTIL THE TRACKS MERGE';
+      }
+      if (this.distanceMeters >= 360 && this.distanceMeters < 680) {
+        return 'DODGE CONES & BARRIERS  •  COLLECT COINS & BOOST ORBS';
+      }
+      if (this.distanceMeters >= this.rules.targetDistance - 240) {
+        return `FINAL STRETCH! REACH ${this.rules.targetDistance}M TO CLEAR THE STAGE`;
+      }
+      return '';
+    }
+
+    _computePerformance() {
+      let grade = 'C';
+      if (
+        this.collisionsCount === 0 &&
+        this.shields === this.maxShields &&
+        this.remainingTime >= 15
+      ) {
+        grade = 'S';
+      } else if (this.collisionsCount <= 1 && this.shields >= 2) {
+        grade = 'A';
+      } else if (this.shields >= 1 && this.collisionsCount <= 3) {
+        grade = 'B';
+      }
+
+      const crashText =
+        this.collisionsCount === 0
+          ? 'CLEAN RUN'
+          : `${this.collisionsCount} HIT${this.collisionsCount > 1 ? 'S' : ''}`;
+      return {
+        grade,
+        summary: `${crashText} · ${this.coins} COINS · ${Math.ceil(this.remainingTime)}S LEFT`,
+      };
+    }
+
     getSnapshot() {
       const routeStatus = this.player.getRouteStatus();
+      const performance = this._computePerformance();
       return {
         score: this.score,
         elapsedTime: this.elapsedTime,
@@ -729,8 +783,13 @@
         distanceMeters: this.distanceMeters,
         targetDistance: this.rules.targetDistance,
         coins: this.coins,
+        collisionsCount: this.collisionsCount,
         levelNumber: this.levelIndex + 1,
         levelName: this.currentLevel.name,
+        levelBriefing: this.currentLevel.briefing || '',
+        tutorialHint: this._getTutorialHint(routeStatus),
+        performanceGrade: performance.grade,
+        performanceSummary: performance.summary,
         selectedRoute: routeStatus.selectedRoute,
         routeLocked: routeStatus.routeLocked,
         isDecisionWindow: routeStatus.isDecisionWindow,

@@ -5,14 +5,16 @@
 
   /**
    * LevelRegistry defines deterministic circuit configurations.
-   * Each level includes a trackConfig with multiple split-and-merge sequences
-   * featuring distinct approach, split curve, branch run, and merge distances.
+   * Level 1 serves as a guided Track Introduction teaching steering,
+   * left/right route selection, merging, and basic obstacle avoidance.
    */
   const LEVELS = [
     {
-      id: 'neon-circuit',
-      name: 'SECTOR 01 // NEON BAY',
-      baseSpeed: 280,
+      id: 'track-intro',
+      name: 'SECTOR 01 // TRACK INTRO',
+      briefing:
+        'Steer with ← → / A D (or Touch). Choose ◀ LEFT (Q) or RIGHT (E) ▶ before each split!',
+      baseSpeed: 260,
       splitLanesPerSide: 2,
       asphaltColor: '#131b2e',
       shoulderColor: '#1f293d',
@@ -20,53 +22,56 @@
       accentColor: '#00e5ff',
       warningColor: '#ff4d6d',
       rules: {
-        timeLimit: 60,
-        targetDistance: 2000,
+        timeLimit: 65,
+        targetDistance: 1500,
         maxEnergy: 100,
         lowEnergyPercent: 25,
         lowTimeSeconds: 10,
         lowHealthThreshold: 1,
         decisionBonus: 250,
-        collisionPenalty: 100,
+        collisionPenalty: 80,
         distanceScorePerMeter: 2,
       },
       obstacleConfig: {
-        spawnSpacing: 330,
-        movingSpeed: 95,
-        movingChance: 0.2,
-        heavyHazardChance: 0.35,
-        rewardDensity: 0.8,
+        isGuidedIntro: true,
+        safeDistanceMeters: 360,
+        introConesDistanceMeters: 820,
+        spawnSpacing: 360,
+        movingSpeed: 75,
+        movingChance: 0.12,
+        heavyHazardChance: 0.15,
+        rewardDensity: 0.9,
         difficulty: 1,
       },
       trackConfig: {
-        branchWidth: 200,
+        branchWidth: 210,
         sequences: [
           {
-            id: 'neon-fork-alpha',
-            label: 'FORK ALPHA',
-            mainLength: 460,
+            id: 'intro-fork-1',
+            label: 'INTRO FORK',
+            mainLength: 560,
+            splitLength: 540,
+            branchLength: 560,
+            mergeLength: 540,
+            halfGap: 80,
+          },
+          {
+            id: 'intro-fork-2',
+            label: 'DUAL LANES',
+            mainLength: 480,
+            splitLength: 500,
+            branchLength: 680,
+            mergeLength: 500,
+            halfGap: 96,
+          },
+          {
+            id: 'intro-fork-3',
+            label: 'MERGE PRACTICE',
+            mainLength: 440,
             splitLength: 480,
             branchLength: 620,
-            mergeLength: 480,
-            halfGap: 88,
-          },
-          {
-            id: 'neon-wide-chasm',
-            label: 'WIDE CHASM',
-            mainLength: 360,
-            splitLength: 420,
-            branchLength: 840,
-            mergeLength: 380,
-            halfGap: 114,
-          },
-          {
-            id: 'neon-sweeper',
-            label: 'LONG SWEEPER',
-            mainLength: 520,
-            splitLength: 560,
-            branchLength: 460,
-            mergeLength: 560,
-            halfGap: 96,
+            mergeLength: 520,
+            halfGap: 90,
           },
         ],
       },
@@ -74,6 +79,8 @@
     {
       id: 'amber-expressway',
       name: 'SECTOR 02 // SOLAR OVERPASS',
+      briefing:
+        'High-speed overpass with tight splits, moving patrols, and rapid merges.',
       baseSpeed: 340,
       splitLanesPerSide: 2,
       asphaltColor: '#191825',
@@ -93,6 +100,7 @@
         distanceScorePerMeter: 3,
       },
       obstacleConfig: {
+        isGuidedIntro: false,
         spawnSpacing: 265,
         movingSpeed: 135,
         movingChance: 0.36,

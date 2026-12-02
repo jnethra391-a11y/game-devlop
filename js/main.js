@@ -35,9 +35,14 @@
       loadingPercent: document.getElementById('loading-percent'),
       levelList: document.getElementById('level-list'),
       readyLevelName: document.getElementById('ready-level-name'),
+      readyBriefing: document.getElementById('ready-briefing'),
       lcLevel: document.getElementById('lc-level'),
+      lcGrade: document.getElementById('lc-grade'),
+      lcPerformance: document.getElementById('lc-performance'),
       lcScore: document.getElementById('lc-score'),
       lcTime: document.getElementById('lc-time'),
+      lcDistance: document.getElementById('lc-distance'),
+      lcCoins: document.getElementById('lc-coins'),
       goScore: document.getElementById('go-score'),
       goTime: document.getElementById('go-time'),
       pauseBtn: document.getElementById('pause-btn'),
@@ -69,6 +74,8 @@
       routeLeftBtn: ui.routeLeftBtn,
       routeRightBtn: ui.routeRightBtn,
       routeLockChip: document.getElementById('route-lock-chip'),
+      tutorialBanner: document.getElementById('tutorial-banner'),
+      tutorialText: document.getElementById('tutorial-text'),
     });
 
     const activeCanvasPointers = new Map();
@@ -153,17 +160,35 @@
 
       if (state === GameState.LEVEL_SELECT) {
         renderLevelList(game.levelIndex);
-      } else if (state === GameState.READY && ui.readyLevelName) {
-        ui.readyLevelName.textContent = snapshot.levelName;
+      } else if (state === GameState.READY) {
+        if (ui.readyLevelName) {
+          ui.readyLevelName.textContent = snapshot.levelName;
+        }
+        if (ui.readyBriefing) {
+          ui.readyBriefing.textContent = snapshot.levelBriefing || '';
+          ui.readyBriefing.classList.toggle('is-hidden', !snapshot.levelBriefing);
+        }
       } else if (state === GameState.LEVEL_COMPLETE) {
         if (ui.lcLevel) {
           ui.lcLevel.textContent = snapshot.levelName;
+        }
+        if (ui.lcGrade) {
+          ui.lcGrade.textContent = snapshot.performanceGrade || 'A';
+        }
+        if (ui.lcPerformance) {
+          ui.lcPerformance.textContent = snapshot.performanceSummary || 'SECTOR CLEARED';
         }
         if (ui.lcScore) {
           ui.lcScore.textContent = String(Math.floor(snapshot.score)).padStart(6, '0');
         }
         if (ui.lcTime) {
           ui.lcTime.textContent = hud.formatTime(snapshot.elapsedTime);
+        }
+        if (ui.lcDistance) {
+          ui.lcDistance.textContent = `${Math.floor(snapshot.distanceMeters)} M`;
+        }
+        if (ui.lcCoins) {
+          ui.lcCoins.textContent = `${String(snapshot.coins || 0).padStart(3, '0')} · ${snapshot.shields}/${snapshot.maxShields}`;
         }
       } else if (state === GameState.GAME_OVER) {
         if (ui.goScore) {
