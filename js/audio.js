@@ -63,15 +63,15 @@
     }
 
     /**
-     * Plays a lightweight synthesized UI cue for foundation interactions.
+     * Plays a lightweight synthesized UI cue once audio has been unlocked
+     * by a user gesture.
      * @param {'confirm'|'toggle'} type
      */
     playCue(type = 'confirm') {
-      if (this.muted) {
+      if (this.muted || !this.context || !this.masterGain) {
         return;
       }
-      this.unlock();
-      if (!this.context || !this.masterGain) {
+      if (this.context.state !== 'running') {
         return;
       }
 

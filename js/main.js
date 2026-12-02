@@ -11,19 +11,39 @@
   ];
 
   function bootstrap() {
+    const GameState = SplitTrack.GameState;
     const canvas = document.getElementById('game-canvas');
     const canvasViewport = document.getElementById('canvas-viewport');
-    const loadingScreen = document.getElementById('loading-screen');
-    const loadingBar = document.getElementById('loading-bar');
-    const loadingStatus = document.getElementById('loading-status');
-    const loadingPercent = document.getElementById('loading-percent');
-    const titleScreen = document.getElementById('title-screen');
-    const startBtn = document.getElementById('start-btn');
-    const muteBtn = document.getElementById('mute-toggle');
 
-    if (!canvas) {
+    if (!canvas || !GameState) {
       return;
     }
+
+    const overlays = {
+      [GameState.LOADING]: document.getElementById('loading-screen'),
+      [GameState.MAIN_MENU]: document.getElementById('main-menu-screen'),
+      [GameState.LEVEL_SELECT]: document.getElementById('level-select-screen'),
+      [GameState.READY]: document.getElementById('ready-screen'),
+      [GameState.PAUSED]: document.getElementById('pause-screen'),
+      [GameState.LEVEL_COMPLETE]: document.getElementById('level-complete-screen'),
+      [GameState.GAME_OVER]: document.getElementById('game-over-screen'),
+    };
+
+    const ui = {
+      loadingBar: document.getElementById('loading-bar'),
+      loadingStatus: document.getElementById('loading-status'),
+      loadingPercent: document.getElementById('loading-percent'),
+      levelList: document.getElementById('level-list'),
+      readyLevelName: document.getElementById('ready-level-name'),
+      lcLevel: document.getElementById('lc-level'),
+      lcScore: document.getElementById('lc-score'),
+      lcTime: document.getElementById('lc-time'),
+      goScore: document.getElementById('go-score'),
+      goTime: document.getElementById('go-time'),
+      pauseBtn: document.getElementById('pause-btn'),
+      muteBtn: document.getElementById('mute-toggle'),
+      simControls: document.getElementById('sim-controls'),
+    };
 
     const hud = new SplitTrack.HUD({
       score: document.getElementById('hud-score'),
@@ -36,35 +56,151 @@
     });
 
     const audio = new SplitTrack.AudioManager();
+
+    const unlockAudioOnGesture = () => {
+      audio.unlock();
+    };
+    global.addEventListener('pointerdown', unlockAudioOnGesture, { once: true });
+    global.addEventListener('keydown', unlockAudioOnGesture, { once: true });
+
+    const renderLevelList = (selectedIndex) => {
+      if (!ui.levelList) {
+        return;
+      }
+      const levels = SplitTrack.LevelRegistry.getAll();
+      ui.levelList.innerHTML = '';
+
+      levels.forEach((level, idx) => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `level-card${idx === selectedIndex ? ' is-selected' : ''}`;
+        card.dataset.levelIndex = String(idx);
+
+        const title = document.createElement('span');
+        title.className = 'level-card-title';
+        title.textContent = level.name;
+
+        const meta = document.createElement('span');
+        meta.className = 'level-card-meta';
+        meta.textContent = `${Math.round(level.baseSpeed * 0.45)} KM/H`;
+
+        card.appendChild(title);
+        card.appendChild(meta);
+        card.addEventListener('click', () => {
+          game.selectLevel(idx);
+          game.transitionTo(GameState.READY);
+        });
+
+        ui.levelList.appendChild(card);
+      });
+    };
+
+    const syncUIForState = (state, snapshot) => {
+      // Show only the overlay mapped to the active state
+      Object.keys(overlays).forEach((key) => {
+        const el = overlays[key];
+        if (el) {
+          el.classList.toggle('is-hidden', key !== state);
+        }
+      });
+
+      // Pause button is only active during PLAYING or PAUSED
+      if (ui.pauseBtn) {
+        const canPause =
+          state === GameState.PLAYING || state === GameState.PAUSED;
+        ui.pauseBtn.classList.toggle('is-hidden', !canPause);
+        ui.pauseBtn.textContent = state === GameState.PAUSED ? 'RESUME' : 'PAUSE';
+        ui.pauseBtn.setAttribute('aria-pressed', String(state === GameState.PAUSED));
+      }
+
+      if (ui.simControls) {
+        ui.simControls.classList.toggle('is-hidden', state !== GameState.PLAYING);
+      }
+
+      if (state === GameState.LEVEL_SELECT) {
+        renderLevelList(game.levelIndex);
+      } else if (state === GameState.READY && ui.readyLevelName) {
+        ui.readyLevelName.textContent = snapshot.levelName;
+      } else if (state === GameState.LEVEL_COMPLETE) {
+        if (ui.lcLevel) {
+          ui.lcLevel.textContent = snapshot.levelName;
+        }
+        if (ui.lcScore) {
+          ui.lcScore.textContent = String(Math.floor(snapshot.score)).padStart(6, '0');
+        }
+        if (ui.lcTime) {
+          ui.lcTime.textContent = hud.formatTime(snapshot.elapsedTime);
+        }
+      } else if (state === GameState.GAME_OVER) {
+        if (ui.goScore) {
+          ui.goScore.textContent = String(Math.floor(snapshot.score)).padStart(6, '0');
+        }
+        if (ui.goTime) {
+          ui.goTime.textContent = hud.formatTime(snapshot.elapsedTime);
+        }
+      }
+    };
+
     const game = new SplitTrack.Game(canvas, audio, {
-      onHudUpdate: (state) => hud.update(state),
+      onHudUpdate: (snapshot) => hud.update(snapshot),
+      onStateChange: (nextState, _prevState, snapshot) => {
+        syncUIForState(nextState, snapshot);
+      },
     });
+
+    // Single guarded animation loop
     game.startLoop();
+    syncUIForState(game.getState(), game.getSnapshot());
 
     const syncMuteButton = () => {
-      if (!muteBtn) {
+      if (!ui.muteBtn) {
         return;
       }
-      muteBtn.textContent = audio.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
-      muteBtn.setAttribute('aria-pressed', String(audio.muted));
+      ui.muteBtn.textContent = audio.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+      ui.muteBtn.setAttribute('aria-pressed', String(audio.muted));
     };
 
-    const startRacingView = () => {
-      if (game.mode !== 'TITLE') {
-        return;
+    const bindClick = (id, handler) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('click', handler);
       }
-      if (titleScreen) {
-        titleScreen.classList.add('is-hidden');
-      }
-      game.enterReadyState();
     };
 
-    if (startBtn) {
-      startBtn.addEventListener('click', startRacingView);
-    }
+    // Main Menu actions
+    bindClick('play-btn', () => game.transitionTo(GameState.READY));
+    bindClick('levels-btn', () => game.transitionTo(GameState.LEVEL_SELECT));
 
-    if (muteBtn) {
-      muteBtn.addEventListener('click', () => {
+    // Level Select actions
+    bindClick('level-back-btn', () => game.transitionTo(GameState.MAIN_MENU));
+
+    // Ready actions
+    bindClick('launch-btn', () => game.transitionTo(GameState.PLAYING));
+    bindClick('ready-levels-btn', () => game.transitionTo(GameState.LEVEL_SELECT));
+
+    // Pause / Resume actions
+    bindClick('pause-btn', () => game.togglePause());
+    bindClick('resume-btn', () => game.transitionTo(GameState.PLAYING));
+    bindClick('pause-restart-btn', () => game.transitionTo(GameState.READY));
+    bindClick('pause-menu-btn', () => game.transitionTo(GameState.MAIN_MENU));
+
+    // Level Complete placeholder actions
+    bindClick('next-level-btn', () => game.advanceToNextLevel());
+    bindClick('lc-replay-btn', () => game.transitionTo(GameState.READY));
+    bindClick('lc-menu-btn', () => game.transitionTo(GameState.MAIN_MENU));
+
+    // Game Over placeholder actions
+    bindClick('retry-btn', () => game.transitionTo(GameState.READY));
+    bindClick('go-levels-btn', () => game.transitionTo(GameState.LEVEL_SELECT));
+    bindClick('go-menu-btn', () => game.transitionTo(GameState.MAIN_MENU));
+
+    // Placeholder trigger buttons for testing completion / game over during PLAYING
+    bindClick('demo-complete-btn', () => game.transitionTo(GameState.LEVEL_COMPLETE));
+    bindClick('demo-gameover-btn', () => game.transitionTo(GameState.GAME_OVER));
+
+    // Audio toggle
+    if (ui.muteBtn) {
+      ui.muteBtn.addEventListener('click', () => {
         audio.toggleMute();
         if (!audio.muted) {
           audio.playCue('toggle');
@@ -85,9 +221,24 @@
     });
 
     global.addEventListener('keydown', (event) => {
-      if (event.code === 'Space' && game.mode === 'TITLE') {
-        event.preventDefault();
-        startRacingView();
+      const currentState = game.getState();
+
+      if (event.code === 'Space') {
+        if (currentState === GameState.MAIN_MENU) {
+          event.preventDefault();
+          game.transitionTo(GameState.READY);
+        } else if (currentState === GameState.READY) {
+          event.preventDefault();
+          game.transitionTo(GameState.PLAYING);
+        }
+      } else if (event.code === 'KeyP' || event.code === 'Escape') {
+        if (
+          currentState === GameState.PLAYING ||
+          currentState === GameState.PAUSED
+        ) {
+          event.preventDefault();
+          game.togglePause();
+        }
       } else if (event.code === 'KeyM') {
         audio.toggleMute();
         if (!audio.muted) {
@@ -97,29 +248,23 @@
       }
     });
 
-    // Run smooth startup loading sequence
+    // Boot loading sequence -> transitions safely into MAIN_MENU
     let stepIndex = 0;
     const advanceBoot = () => {
       const step = BOOT_STEPS[stepIndex];
       if (!step) {
-        if (loadingScreen) {
-          loadingScreen.classList.add('is-hidden');
-        }
-        if (titleScreen) {
-          titleScreen.classList.remove('is-hidden');
-        }
-        game.enterTitle();
+        game.transitionTo(GameState.MAIN_MENU);
         return;
       }
 
-      if (loadingBar) {
-        loadingBar.style.width = `${step.progress}%`;
+      if (ui.loadingBar) {
+        ui.loadingBar.style.width = `${step.progress}%`;
       }
-      if (loadingStatus) {
-        loadingStatus.textContent = step.label;
+      if (ui.loadingStatus) {
+        ui.loadingStatus.textContent = step.label;
       }
-      if (loadingPercent) {
-        loadingPercent.textContent = `${step.progress}%`;
+      if (ui.loadingPercent) {
+        ui.loadingPercent.textContent = `${step.progress}%`;
       }
 
       stepIndex += 1;

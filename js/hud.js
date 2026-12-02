@@ -3,6 +3,17 @@
 
   const SplitTrack = (global.SplitTrack = global.SplitTrack || {});
 
+  const STATUS_LABELS = Object.freeze({
+    LOADING: 'LOADING',
+    MAIN_MENU: 'MAIN MENU',
+    LEVEL_SELECT: 'SELECT SECTOR',
+    READY: 'GRID READY',
+    PLAYING: 'RACING',
+    PAUSED: 'PAUSED',
+    LEVEL_COMPLETE: 'SECTOR CLEARED',
+    GAME_OVER: 'RACE ENDED',
+  });
+
   /**
    * HUD manages all DOM-based telemetry UI updates (score, timer, level,
    * resources, and cabinet status pill), completely decoupled from Canvas rendering.
@@ -49,7 +60,7 @@
         this._cache.score = scoreText;
       }
 
-      const timerText = this._formatTime(state.elapsedTime || 0);
+      const timerText = this.formatTime(state.elapsedTime || 0);
       if (this.els.timer && this._cache.timer !== timerText) {
         this.els.timer.textContent = timerText;
         this._cache.timer = timerText;
@@ -79,14 +90,14 @@
         this._cache.shields = shieldsText;
       }
 
-      const statusText = this._formatStatus(state.mode);
+      const statusText = STATUS_LABELS[state.mode] || state.mode || 'STANDBY';
       if (this.els.statusPill && this._cache.status !== statusText) {
         this.els.statusPill.textContent = statusText;
         this._cache.status = statusText;
       }
     }
 
-    _formatTime(seconds) {
+    formatTime(seconds) {
       const clamped = Math.max(0, seconds);
       const mins = Math.floor(clamped / 60);
       const secs = Math.floor(clamped % 60);
@@ -103,16 +114,6 @@
         ? levelName.split('//')[1].trim()
         : levelName;
       return `LVL ${num} // ${shortName}`;
-    }
-
-    _formatStatus(mode) {
-      if (mode === 'READY') {
-        return 'RACING VIEWPORT ACTIVE';
-      }
-      if (mode === 'TITLE') {
-        return 'PRESS START';
-      }
-      return 'LOADING';
     }
   }
 
