@@ -43,6 +43,10 @@
       pauseBtn: document.getElementById('pause-btn'),
       muteBtn: document.getElementById('mute-toggle'),
       simControls: document.getElementById('sim-controls'),
+      touchControls: document.getElementById('touch-controls'),
+      touchLeft: document.getElementById('touch-left'),
+      touchRight: document.getElementById('touch-right'),
+      touchBoost: document.getElementById('touch-boost'),
     };
 
     const hud = new SplitTrack.HUD({
@@ -55,6 +59,7 @@
       statusPill: document.getElementById('status-pill'),
     });
 
+    const activeCanvasPointers = new Map();
     const audio = new SplitTrack.AudioManager();
 
     const unlockAudioOnGesture = () => {
@@ -115,6 +120,19 @@
 
       if (ui.simControls) {
         ui.simControls.classList.toggle('is-hidden', state !== GameState.PLAYING);
+      }
+
+      if (ui.touchControls) {
+        ui.touchControls.classList.toggle('is-hidden', state !== GameState.PLAYING);
+      }
+
+      if (state !== GameState.PLAYING) {
+        activeCanvasPointers.clear();
+        [ui.touchLeft, ui.touchRight, ui.touchBoost].forEach((btn) => {
+          if (btn) {
+            btn.classList.remove('is-active');
+          }
+        });
       }
 
       if (state === GameState.LEVEL_SELECT) {
@@ -220,8 +238,117 @@
       game.resize();
     });
 
+    const syncPlayerKeyboardInput = (code, isDown) => {
+      if (code === 'ArrowLeft' || code === 'KeyA') {
+        game.player.setInput('left', isDown);
+        return true;
+      }
+      if (code === 'ArrowRight' || code === 'KeyD') {
+        game.player.setInput('right', isDown);
+        return true;
+      }
+      if (code === 'ArrowUp' || code === 'KeyW') {
+        game.player.setInput('boost', isDown);
+        return true;
+      }
+      return false;
+    };
+
+    const bindTouchHold = (button, action) => {
+      if (!button) {
+        return;
+      }
+      const setActive = (active, event) => {
+        if (event) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        if (game.getState() !== GameState.PLAYING && active) {
+          return;
+        }
+        game.player.setInput(action, active);
+        button.classList.toggle('is-active', active);
+      };
+
+      button.addEventListener('pointerdown', (e) => setActive(true, e));
+      button.addEventListener('pointerup', (e) => setActive(false, e));
+      button.addEventListener('pointercancel', (e) => setActive(false, e));
+      button.addEventListener('pointerleave', (e) => setActive(false, e));
+    };
+
+    bindTouchHold(ui.touchLeft, 'left');
+    bindTouchHold(ui.touchRight, 'right');
+    bindTouchHold(ui.touchBoost, 'boost');
+
+    // Direct canvas half-screen touch/pointer steering during PLAYING
+    const syncCanvasPointerSteer = () => {
+      let left = false;
+      let right = false;
+      activeCanvasPointers.forEach((side) => {
+        if (side === 'left') {
+          left = true;
+        } else if (side === 'right') {
+          right = true;
+        }
+      });
+      game.player.setInput('left', left);
+      game.player.setInput('right', right);
+    };
+
+    const getCanvasSide = (clientX) => {
+      const rect = canvas.getBoundingClientRect();
+      return clientX < rect.left + rect.width * 0.5 ? 'left' : 'right';
+    };
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (game.getState() !== GameState.PLAYING) {
+        return;
+      }
+      activeCanvasPointers.set(event.pointerId, getCanvasSide(event.clientX));
+      syncCanvasPointerSteer();
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      if (!activeCanvasPointers.has(event.pointerId)) {
+        return;
+      }
+      if (game.getState() !== GameState.PLAYING) {
+        activeCanvasPointers.clear();
+        game.player.clearInputs();
+        return;
+      }
+      activeCanvasPointers.set(event.pointerId, getCanvasSide(event.clientX));
+      syncCanvasPointerSteer();
+    });
+
+    const releaseCanvasPointer = (event) => {
+      if (activeCanvasPointers.delete(event.pointerId)) {
+        syncCanvasPointerSteer();
+      }
+    };
+
+    canvas.addEventListener('pointerup', releaseCanvasPointer);
+    canvas.addEventListener('pointercancel', releaseCanvasPointer);
+
+    global.addEventListener('blur', () => {
+      activeCanvasPointers.clear();
+      game.player.clearInputs();
+    });
+
     global.addEventListener('keydown', (event) => {
       const currentState = game.getState();
+
+      if (currentState === GameState.PLAYING) {
+        if (syncPlayerKeyboardInput(event.code, true)) {
+          event.preventDefault();
+          return;
+        }
+        if (event.code === 'Space') {
+          event.preventDefault();
+          game.player.setInput('boost', true);
+          return;
+        }
+      }
 
       if (event.code === 'Space') {
         if (currentState === GameState.MAIN_MENU) {
@@ -245,6 +372,13 @@
           audio.playCue('toggle');
         }
         syncMuteButton();
+      }
+    });
+
+    global.addEventListener('keyup', (event) => {
+      syncPlayerKeyboardInput(event.code, false);
+      if (event.code === 'Space') {
+        game.player.setInput('boost', false);
       }
     });
 

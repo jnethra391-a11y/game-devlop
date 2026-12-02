@@ -4,8 +4,8 @@
   const SplitTrack = (global.SplitTrack = global.SplitTrack || {});
 
   /**
-   * Track manages the 2D central racing environment geometry, lane coordinates,
-   * scrolling speed cues, and pure Canvas rendering.
+   * Track manages the central 2D racing road geometry, lane dividers,
+   * valid road boundaries, scrolling speed cues, and pure Canvas rendering.
    */
   class Track {
     /**
@@ -17,9 +17,10 @@
       this.height = height;
       this.scrollOffset = 0;
       this.pylonOffset = 0;
-      this.splitGap = 76;
-      this.branchWidth = 224;
-      this.dashLength = 36;
+      this.roadWidth = 460;
+      this.curbWidth = 8;
+      this.laneCount = 4;
+      this.dashLength = 38;
       this.dashGap = 28;
       this.pylonSpacing = 120;
       this.level = SplitTrack.LevelRegistry.getByIndex(0);
@@ -36,34 +37,40 @@
     }
 
     /**
-     * Returns the left and right split-track geometry bounds.
+     * Returns road layout geometry centered horizontally on the canvas.
      */
     getGeometry() {
       const centerX = this.width * 0.5;
-      const halfGap = this.splitGap * 0.5;
-      const leftX = centerX - halfGap - this.branchWidth;
-      const rightX = centerX + halfGap;
+      const roadX = centerX - this.roadWidth * 0.5;
+      const laneWidth = this.roadWidth / this.laneCount;
+      const laneCenters = [];
+
+      for (let i = 0; i < this.laneCount; i += 1) {
+        laneCenters.push(roadX + laneWidth * (i + 0.5));
+      }
 
       return {
         centerX,
-        splitGap: this.splitGap,
-        branchWidth: this.branchWidth,
-        leftBranch: {
-          x: leftX,
-          width: this.branchWidth,
-          laneCenters: [
-            leftX + this.branchWidth * 0.25,
-            leftX + this.branchWidth * 0.75,
-          ],
-        },
-        rightBranch: {
-          x: rightX,
-          width: this.branchWidth,
-          laneCenters: [
-            rightX + this.branchWidth * 0.25,
-            rightX + this.branchWidth * 0.75,
-          ],
-        },
+        roadX,
+        roadWidth: this.roadWidth,
+        curbWidth: this.curbWidth,
+        laneWidth,
+        laneCenters,
+      };
+    }
+
+    /**
+     * Returns valid drivable horizontal bounds inside the road curbs.
+     * @param {number} [padding=8] Extra inner clearance from the curb edge
+     */
+    getRoadBounds(padding = 8) {
+      const geo = this.getGeometry();
+      const inset = geo.curbWidth + padding;
+      return {
+        minX: geo.roadX + inset,
+        maxX: geo.roadX + geo.roadWidth - inset,
+        centerX: geo.centerX,
+        width: geo.roadWidth - inset * 2,
       };
     }
 
@@ -79,43 +86,16 @@
     }
 
     /**
-     * Renders the central split-track racing environment onto the Canvas.
+     * Renders the central racing environment onto the Canvas.
      * @param {CanvasRenderingContext2D} ctx
      */
     render(ctx) {
       const geo = this.getGeometry();
-      const { leftBranch, rightBranch } = geo;
 
       this._renderBackdropGrid(ctx);
-      this._renderOuterShoulders(ctx, leftBranch, rightBranch);
-
-      // Render both highway branches
-      this._renderBranch(ctx, leftBranch, this.level.accentColor);
-      this._renderBranch(ctx, rightBranch, this.level.warningColor);
-
-      // Center median strip emphasizing the split-track structure
-      const medianX = leftBranch.x + leftBranch.width;
-      ctx.fillStyle = '#090f1c';
-      ctx.fillRect(medianX, 0, geo.splitGap, this.height);
-
-      // Subtle median border glow
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
-      ctx.fillRect(medianX + 2, 0, 2, this.height);
-      ctx.fillRect(medianX + geo.splitGap - 4, 0, 2, this.height);
-
-      // Median neon chevron markers
-      ctx.save();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
-      ctx.lineWidth = 2;
-      const step = this.dashLength + this.dashGap;
-      for (let y = -step + this.scrollOffset; y < this.height + step; y += step) {
-        ctx.beginPath();
-        ctx.moveTo(geo.centerX - 10, y + 12);
-        ctx.lineTo(geo.centerX, y);
-        ctx.lineTo(geo.centerX + 10, y + 12);
-        ctx.stroke();
-      }
-      ctx.restore();
+      this._renderShoulders(ctx, geo);
+      this._renderRoadSurface(ctx, geo);
+      this._renderLaneMarkings(ctx, geo);
     }
 
     _renderBackdropGrid(ctx) {
@@ -146,11 +126,11 @@
       ctx.restore();
     }
 
-    _renderOuterShoulders(ctx, leftBranch, rightBranch) {
+    _renderShoulders(ctx, geo) {
       ctx.save();
-      const shoulderW = 24;
-      const leftShoulderX = leftBranch.x - shoulderW;
-      const rightShoulderX = rightBranch.x + rightBranch.width;
+      const shoulderW = 30;
+      const leftShoulderX = geo.roadX - shoulderW;
+      const rightShoulderX = geo.roadX + geo.roadWidth;
 
       ctx.fillStyle = this.level.shoulderColor;
       ctx.fillRect(leftShoulderX, 0, shoulderW, this.height);
@@ -162,45 +142,76 @@
         y < this.height + this.pylonSpacing;
         y += this.pylonSpacing
       ) {
-        ctx.fillStyle = 'rgba(0, 229, 255, 0.65)';
-        ctx.fillRect(leftShoulderX + 6, y, 10, 4);
+        ctx.fillStyle = 'rgba(0, 229, 255, 0.72)';
+        ctx.fillRect(leftShoulderX + 8, y, 12, 5);
 
-        ctx.fillStyle = 'rgba(255, 77, 109, 0.65)';
-        ctx.fillRect(rightShoulderX + 8, y, 10, 4);
+        ctx.fillStyle = 'rgba(255, 77, 109, 0.72)';
+        ctx.fillRect(rightShoulderX + 10, y, 12, 5);
       }
       ctx.restore();
     }
 
-    _renderBranch(ctx, branch, edgeColor) {
-      // Road asphalt surface
+    _renderRoadSurface(ctx, geo) {
+      // Main asphalt surface
       ctx.fillStyle = this.level.asphaltColor;
-      ctx.fillRect(branch.x, 0, branch.width, this.height);
+      ctx.fillRect(geo.roadX, 0, geo.roadWidth, this.height);
 
-      // Subtle inner track vignette for visual depth
-      const laneGrad = ctx.createLinearGradient(branch.x, 0, branch.x + branch.width, 0);
-      laneGrad.addColorStop(0, 'rgba(0, 0, 0, 0.22)');
-      laneGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.02)');
-      laneGrad.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
+      // Subtle road shading for depth
+      const laneGrad = ctx.createLinearGradient(
+        geo.roadX,
+        0,
+        geo.roadX + geo.roadWidth,
+        0
+      );
+      laneGrad.addColorStop(0, 'rgba(0, 0, 0, 0.24)');
+      laneGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.025)');
+      laneGrad.addColorStop(1, 'rgba(0, 0, 0, 0.24)');
       ctx.fillStyle = laneGrad;
-      ctx.fillRect(branch.x, 0, branch.width, this.height);
+      ctx.fillRect(geo.roadX, 0, geo.roadWidth, this.height);
 
-      // Outer neon curb rails
-      ctx.fillStyle = edgeColor;
-      ctx.fillRect(branch.x, 0, 5, this.height);
-      ctx.fillRect(branch.x + branch.width - 5, 0, 5, this.height);
+      // Left & Right neon curb rails
+      ctx.fillStyle = this.level.accentColor;
+      ctx.fillRect(geo.roadX, 0, geo.curbWidth, this.height);
 
-      // Dashed center lane line
+      ctx.fillStyle = this.level.warningColor;
+      ctx.fillRect(
+        geo.roadX + geo.roadWidth - geo.curbWidth,
+        0,
+        geo.curbWidth,
+        this.height
+      );
+    }
+
+    _renderLaneMarkings(ctx, geo) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.36)';
+
+      // Central split-zone guide line (visual anticipation without active switching)
+      ctx.strokeStyle = 'rgba(255, 183, 3, 0.45)';
       ctx.lineWidth = 3;
       ctx.setLineDash([this.dashLength, this.dashGap]);
       ctx.lineDashOffset = -this.scrollOffset;
 
-      const laneDividerX = branch.x + branch.width * 0.5;
       ctx.beginPath();
-      ctx.moveTo(laneDividerX, -this.dashLength);
-      ctx.lineTo(laneDividerX, this.height + this.dashLength);
+      ctx.moveTo(geo.centerX - 3, -this.dashLength);
+      ctx.lineTo(geo.centerX - 3, this.height + this.dashLength);
+      ctx.moveTo(geo.centerX + 3, -this.dashLength);
+      ctx.lineTo(geo.centerX + 3, this.height + this.dashLength);
       ctx.stroke();
+
+      // Secondary inner lane dividers
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.28)';
+      ctx.lineWidth = 2;
+      for (let i = 1; i < this.laneCount; i += 1) {
+        if (i === this.laneCount / 2) {
+          continue;
+        }
+        const x = geo.roadX + geo.laneWidth * i;
+        ctx.beginPath();
+        ctx.moveTo(x, -this.dashLength);
+        ctx.lineTo(x, this.height + this.dashLength);
+        ctx.stroke();
+      }
+
       ctx.restore();
     }
   }

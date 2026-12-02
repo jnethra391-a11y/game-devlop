@@ -87,6 +87,19 @@
         <div id="canvas-viewport" class="canvas-viewport">
           <canvas id="game-canvas" width="960" height="600"></canvas>
 
+          <!-- Mobile Touch Controls (shown on touch/mobile screens during PLAYING) -->
+          <div id="touch-controls" class="touch-controls is-hidden" aria-label="Touch Controls">
+            <button id="touch-left" class="touch-btn touch-btn--steer" type="button" aria-label="Steer Left">
+              ◀
+            </button>
+            <button id="touch-boost" class="touch-btn touch-btn--boost" type="button" aria-label="Boost">
+              BOOST
+            </button>
+            <button id="touch-right" class="touch-btn touch-btn--steer" type="button" aria-label="Steer Right">
+              ▶
+            </button>
+          </div>
+
           <!-- State: LOADING -->
           <div id="loading-screen" class="overlay overlay--loading" role="status" aria-live="polite">
             <div class="overlay-card">

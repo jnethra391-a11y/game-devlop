@@ -302,17 +302,23 @@
           break;
 
         case GameState.PLAYING:
-          this.scrollSpeed = this.currentLevel.baseSpeed;
+          if (prevState !== GameState.PAUSED) {
+            this.scrollSpeed = this.currentLevel.baseSpeed * 0.45;
+          } else {
+            this.scrollSpeed = this.currentLevel.baseSpeed;
+          }
           this._lastTimestamp = performance.now();
           this.audio.playCue('confirm');
           break;
 
         case GameState.PAUSED:
+          this.player.clearInputs();
           this.audio.playCue('toggle');
           break;
 
         case GameState.LEVEL_COMPLETE:
         case GameState.GAME_OVER:
+          this.player.clearInputs();
           this.scrollSpeed = 0;
           this.audio.playCue('toggle');
           break;
@@ -356,12 +362,38 @@
         return;
       }
 
+      const isPlaying = state === GameState.PLAYING;
+      const isBoosting = isPlaying && this.player.input.boost && this.energy > 0;
+
+      if (isPlaying) {
+        this.elapsedTime += dt;
+
+        // Smooth acceleration & boost speed ramp
+        const targetSpeed =
+          this.currentLevel.baseSpeed * (isBoosting ? 1.38 : 1.0);
+        this.scrollSpeed +=
+          (targetSpeed - this.scrollSpeed) * Math.min(1, dt * 4.5);
+
+        if (isBoosting) {
+          this.energy = Math.max(0, this.energy - 28 * dt);
+        } else {
+          this.energy = Math.min(100, this.energy + 12 * dt);
+        }
+      }
+
+      const speedRatio = Math.min(
+        1,
+        this.scrollSpeed / (this.currentLevel.baseSpeed * 1.38)
+      );
+
       this.track.update(dt, this.scrollSpeed);
-      this.player.update(dt);
+      this.player.update(dt, {
+        allowControl: isPlaying,
+        speedRatio,
+      });
       this.obstacles.update(dt, this.scrollSpeed);
 
-      if (state === GameState.PLAYING) {
-        this.elapsedTime += dt;
+      if (isPlaying) {
         this.collision.checkPlayerObstacles(this.player, this.obstacles);
       }
 
@@ -402,7 +434,7 @@
 
       this.track.render(ctx);
       this.obstacles.render(ctx);
-      this.player.render(ctx);
+      this.player.draw(ctx);
 
       ctx.restore();
     }
