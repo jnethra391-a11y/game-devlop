@@ -43,6 +43,7 @@
       lcTime: document.getElementById('lc-time'),
       lcDistance: document.getElementById('lc-distance'),
       lcCoins: document.getElementById('lc-coins'),
+      goReason: document.getElementById('go-reason'),
       goScore: document.getElementById('go-score'),
       goTime: document.getElementById('go-time'),
       pauseBtn: document.getElementById('pause-btn'),
@@ -195,6 +196,9 @@
           ui.lcCoins.textContent = `${String(snapshot.coins || 0).padStart(3, '0')} · ${snapshot.shields}/${snapshot.maxShields}`;
         }
       } else if (state === GameState.GAME_OVER) {
+        if (ui.goReason) {
+          ui.goReason.textContent = snapshot.failureReason || 'Run terminated.';
+        }
         if (ui.goScore) {
           ui.goScore.textContent = String(Math.floor(snapshot.score)).padStart(6, '0');
         }

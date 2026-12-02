@@ -226,7 +226,11 @@
             boostDuration: item.boostDuration || 0,
             targetGroup: item.targetGroup || null,
             alternateGroup: item.alternateGroup || null,
+            deactivateGroups: item.deactivateGroups || null,
+            activateGroups: item.activateGroups || null,
+            toggleGroups: item.toggleGroups || null,
             switchAction: item.switchAction || 'deactivate',
+            tag: item.tag || '',
             color: item.color || '#ffb703',
             ref: item.ref,
           });

@@ -192,6 +192,8 @@
         distanceToMerge: splitCtx.distanceToMerge,
         dangerBranch: splitCtx.dangerBranch || null,
         activeDangerBranch: splitCtx.activeDangerBranch || null,
+        routeMode: splitCtx.routeMode || null,
+        activeRouteMode: splitCtx.activeRouteMode || null,
       };
     }
 

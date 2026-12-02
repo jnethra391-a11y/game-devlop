@@ -124,6 +124,7 @@
           seq.dangerBranch === 'left' || seq.dangerBranch === 'right'
             ? seq.dangerBranch
             : null;
+        const routeMode = seq.routeMode || null;
 
         const seqMeta = {
           index: i,
@@ -136,6 +137,7 @@
           halfGap,
           decisionWindow,
           dangerBranch,
+          routeMode,
           startS: seqStartS,
           splitStartS,
           mergeStartS,
@@ -414,6 +416,7 @@
         cycleIndex,
         seg.sequenceIndex
       );
+      const currentSequence = this.sequences[seg.sequenceIndex] || this.sequences[0];
 
       return {
         slice,
@@ -428,6 +431,8 @@
         isDecisionWindow: !isSplit && distanceToSplit <= activeWin,
         dangerBranch,
         activeDangerBranch,
+        routeMode: upcomingSequence.routeMode || null,
+        activeRouteMode: currentSequence.routeMode || null,
       };
     }
 
@@ -896,9 +901,22 @@
       ctx.fillStyle = dangerBranch ? '#ffccd5' : locked ? '#cbd5e1' : '#ffb703';
       ctx.font = '800 10px Consolas, ui-monospace, monospace';
       ctx.textAlign = 'center';
-      const labelText = dangerBranch
-        ? `⚠ DANGER ${dangerBranch.toUpperCase()} // TAKE ${dangerBranch === 'left' ? 'RIGHT ▶' : '◀ LEFT'}`
-        : `${seq.label} // ${locked ? 'LOCKED' : 'DECISION'}`;
+      let labelText = `${seq.label} // ${locked ? 'LOCKED' : 'DECISION'}`;
+      if (dangerBranch) {
+        const safeSide = dangerBranch === 'left' ? 'RIGHT ▶' : '◀ LEFT';
+        const riskSide = dangerBranch.toUpperCase();
+        if (seq.routeMode === 'blocked-vs-open') {
+          labelText = `⛔ ${riskSide} BLOCKED // TAKE ${safeSide}`;
+        } else if (seq.routeMode === 'switch-combo') {
+          labelText = `⇄ SWITCH COMBO // ${riskSide} HIGH LOOT`;
+        } else if (seq.routeMode === 'mirage-bait') {
+          labelText = `◈ ${riskSide} DECOY BAIT // TAKE ${safeSide}`;
+        } else if (seq.routeMode === 'risk-reward') {
+          labelText = `★ ${safeSide} SAFE · ${riskSide} HIGH RISK ++`;
+        } else {
+          labelText = `⚠ DANGER ${riskSide} // TAKE ${safeSide}`;
+        }
+      }
       ctx.fillText(labelText, sl.centerX, forkY - 11);
     }
 

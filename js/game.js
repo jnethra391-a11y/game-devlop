@@ -172,6 +172,11 @@
         (this.currentLevel && this.currentLevel.speedChallengeConfig) || {
           enabled: false,
         };
+      this.dangerousRoutesConfig =
+        (this.currentLevel && this.currentLevel.dangerousRoutesConfig) || {
+          enabled: false,
+        };
+      this.failureReason = '';
       this.score = 0;
       this.elapsedTime = 0;
       this.remainingTime = this.rules.timeLimit;
@@ -285,6 +290,11 @@
         (this.currentLevel && this.currentLevel.speedChallengeConfig) || {
           enabled: false,
         };
+      this.dangerousRoutesConfig =
+        (this.currentLevel && this.currentLevel.dangerousRoutesConfig) || {
+          enabled: false,
+        };
+      this.failureReason = '';
       this.score = 0;
       this.elapsedTime = 0;
       this.remainingTime = this.rules.timeLimit;
@@ -596,22 +606,28 @@
         if (!this._wasRouteLocked && this.player.routeLocked) {
           const routeStatus = this.player.getRouteStatus();
           const cx = this.player.x + this.player.width * 0.5;
-          if (
+          const rMode = routeStatus.activeRouteMode;
+          const isHighRiskOptional =
+            rMode === 'risk-reward' || rMode === 'switch-combo';
+          const isCostlyDangerLock =
             routeStatus.activeDangerBranch &&
-            this.player.activeBranch === routeStatus.activeDangerBranch
-          ) {
-            // Incorrect costly decision: drop multiplier & deduct penalty
+            this.player.activeBranch === routeStatus.activeDangerBranch &&
+            !isHighRiskOptional;
+
+          if (isCostlyDangerLock) {
+            // Incorrect costly decision (blocked route / mirage trap / Level 3 danger fork)
             this.wrongDecisions += 1;
             this.scoreMultiplier = 1.0;
             this.score = Math.max(0, this.score - this.rules.wrongDecisionPenalty);
             this.shakeTimer = 0.2;
             this.shakeIntensity = 7;
-            this._spawnPopup(
-              cx,
-              this.player.y - 24,
-              `DANGER! -${this.rules.wrongDecisionPenalty} · x1.0`,
-              '#ff2a5f'
-            );
+            const badLabel =
+              rMode === 'blocked-vs-open'
+                ? `BLOCKED! -${this.rules.wrongDecisionPenalty} · x1.0`
+                : rMode === 'mirage-bait'
+                  ? `TRAP BAIT! -${this.rules.wrongDecisionPenalty} · x1.0`
+                  : `DANGER! -${this.rules.wrongDecisionPenalty} · x1.0`;
+            this._spawnPopup(cx, this.player.y - 24, badLabel, '#ff2a5f');
             this.audio.playCue('impact');
           } else {
             this.successfulDecisions += 1;
@@ -630,13 +646,27 @@
                 this.scoreMultiplier
               );
             }
-            const bonus = Math.round(this.rules.decisionBonus * this.scoreMultiplier);
+            const tookHighRisk =
+              isHighRiskOptional &&
+              routeStatus.activeDangerBranch &&
+              this.player.activeBranch === routeStatus.activeDangerBranch;
+            const riskBonus = tookHighRisk
+              ? this.dangerousRoutesConfig.highRiskRewardBonus || 250
+              : 0;
+            const bonus =
+              Math.round(this.rules.decisionBonus * this.scoreMultiplier) + riskBonus;
             this.score += bonus;
-            const bonusText =
-              this.scoreMultiplier > 1
+            const bonusText = tookHighRisk
+              ? `+${bonus} HIGH RISK (x${this.scoreMultiplier.toFixed(1)})`
+              : this.scoreMultiplier > 1
                 ? `+${bonus} ROUTE (x${this.scoreMultiplier.toFixed(1)})`
                 : `+${bonus} ROUTE!`;
-            this._spawnPopup(cx, this.player.y - 24, bonusText, '#00e5ff');
+            this._spawnPopup(
+              cx,
+              this.player.y - 24,
+              bonusText,
+              tookHighRisk ? '#ffb703' : '#00e5ff'
+            );
           }
         }
         this._wasRouteLocked = this.player.routeLocked;
@@ -648,6 +678,7 @@
           if (this.distanceMeters >= this.rules.targetDistance) {
             this.transitionTo(GameState.LEVEL_COMPLETE);
           } else if (this.remainingTime <= 0) {
+            this.failureReason = `TIME EXPIRED · ${Math.floor(this.distanceMeters)} / ${this.rules.targetDistance} M`;
             this.transitionTo(GameState.GAME_OVER);
           }
         }
@@ -670,7 +701,12 @@
           const result = this.obstacles.applySwitch(
             p.targetGroup,
             p.switchAction,
-            p.alternateGroup
+            p.alternateGroup,
+            {
+              deactivateGroups: p.deactivateGroups,
+              activateGroups: p.activateGroups,
+              toggleGroups: p.toggleGroups,
+            }
           );
           this._emitParticles(p.x, p.y, '#38bdf8', 20);
           for (let j = 0; j < result.affectedItems.length; j += 1) {
@@ -682,12 +718,15 @@
               12
             );
           }
+          const tagNote = p.tag ? `[${p.tag}] ` : '';
           const swLabel =
-            p.switchAction === 'toggle'
-              ? 'GATES FLIPPED!'
-              : result.deactivated > 0
-                ? 'LASER DISARMED!'
-                : `SWITCH +${multScore}`;
+            p.switchAction === 'combo'
+              ? `${tagNote}COMBO FLIP!`
+              : p.switchAction === 'toggle'
+                ? `${tagNote}GATES FLIPPED!`
+                : result.deactivated > 0
+                  ? `${tagNote}HAZARD DISARMED!`
+                  : `SWITCH +${multScore}`;
           this._spawnPopup(p.x, p.y - 12, swLabel, '#38bdf8');
           this.audio.playCue('confirm');
         } else if (p.kind === 'boost') {
@@ -760,6 +799,7 @@
           this.audio.playCue('impact');
 
           if (dmg.defeated) {
+            this.failureReason = `SHIELDS DEPLETED · ${Math.floor(this.distanceMeters)} / ${this.rules.targetDistance} M`;
             this.transitionTo(GameState.GAME_OVER);
             break;
           }
@@ -901,6 +941,25 @@
         return '';
       }
 
+      if (this.dangerousRoutesConfig.enabled) {
+        if (!routeStatus.isSplit && routeStatus.distanceToSplit <= 320 && routeStatus.dangerBranch) {
+          const dangerSide = routeStatus.dangerBranch.toUpperCase();
+          const safeSide =
+            routeStatus.dangerBranch === 'left' ? 'RIGHT (E) ▶' : '◀ LEFT (Q)';
+          if (routeStatus.routeMode === 'blocked-vs-open') {
+            return `⛔ ${dangerSide} ROUTE BLOCKED — TAKE ${safeSide}!`;
+          }
+          if (routeStatus.routeMode === 'switch-combo') {
+            return `⇄ SWITCH COMBO [A]/[B]: HIT TRACK SWITCHES OR EMP [F] TO UNLOCK ${dangerSide} LOOT!`;
+          }
+          if (routeStatus.routeMode === 'mirage-bait') {
+            return `◈ MIRAGE BAIT ON ${dangerSide}! SHIMMER COINS GUARD A TRAP — TAKE ${safeSide}!`;
+          }
+          return `★ ROUTE CHOICE: ${safeSide} SAFE · ${dangerSide} HIGH RISK / HIGH LOOT!`;
+        }
+        return '';
+      }
+
       if (this.speedChallengeConfig.enabled && this.speedChallengeConfig.dangerBranchesEnabled) {
         if (!routeStatus.isSplit && routeStatus.dangerBranch && routeStatus.distanceToSplit <= 320) {
           const safeSide =
@@ -1002,6 +1061,12 @@
         currentBranch: routeStatus.currentBranch,
         dangerBranch: routeStatus.dangerBranch,
         activeDangerBranch: routeStatus.activeDangerBranch,
+        routeMode: routeStatus.routeMode,
+        activeRouteMode: routeStatus.activeRouteMode,
+        dangerousRoutesEnabled: Boolean(this.dangerousRoutesConfig.enabled),
+        failureReason:
+          this.failureReason ||
+          `RUN TERMINATED · ${Math.floor(this.distanceMeters)} / ${this.rules.targetDistance} M`,
         sequenceIndex: routeStatus.sequenceIndex,
         sequenceCount: routeStatus.sequenceCount,
         sequenceLabel: routeStatus.sequenceLabel,

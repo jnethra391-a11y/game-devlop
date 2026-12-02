@@ -86,6 +86,22 @@
       scoreBonus: 150,
       color: '#38bdf8',
     },
+    blockade: {
+      category: 'hazard',
+      shape: 'rect',
+      width: 148,
+      height: 24,
+      damage: 1,
+      color: '#ef4444',
+    },
+    trap_zone: {
+      category: 'hazard',
+      shape: 'rect',
+      width: 78,
+      height: 74,
+      damage: 1,
+      color: '#f43f5e',
+    },
   });
 
   /**
@@ -102,8 +118,10 @@
       this._waveIndex = 0;
       this._animClock = 0;
       this._rngState = 1337;
+      this._lastBlockadeKey = '';
       this.environmentalEnabled = false;
       this.speedChallengeEnabled = false;
+      this.dangerousRoutesEnabled = false;
       this.difficultyRamp = 0;
       this.config = { ...DEFAULT_OBSTACLE_CONFIG };
     }
@@ -124,6 +142,11 @@
         levelConfig &&
           levelConfig.speedChallengeConfig &&
           levelConfig.speedChallengeConfig.enabled
+      );
+      this.dangerousRoutesEnabled = Boolean(
+        levelConfig &&
+          levelConfig.dangerousRoutesConfig &&
+          levelConfig.dangerousRoutesConfig.enabled
       );
       this.difficultyRamp = 0;
       this.config = {
@@ -151,6 +174,7 @@
       this._nextSpawnS = Math.max(420, this.track.height + 80);
       this._waveIndex = 0;
       this._animClock = 0;
+      this._lastBlockadeKey = '';
       this.difficultyRamp = 0;
 
       const levelId = (this.track.level && this.track.level.id) || 'default';
@@ -222,9 +246,24 @@
             ? config.boostDuration
             : spec.boostDuration || 0,
         active: config.active !== undefined ? Boolean(config.active) : true,
+        permanent: Boolean(config.permanent),
+        pulsing: Boolean(config.pulsing),
+        pulsePhase: Number(config.pulsePhase) || 0,
+        pulsePeriod: Math.max(1.2, Number(config.pulsePeriod) || 2.2),
+        bait: Boolean(config.bait),
+        tag: config.tag || '',
         switchGroup: config.switchGroup || null,
         targetGroup: config.targetGroup || null,
         alternateGroup: config.alternateGroup || null,
+        deactivateGroups: Array.isArray(config.deactivateGroups)
+          ? config.deactivateGroups.slice()
+          : null,
+        activateGroups: Array.isArray(config.activateGroups)
+          ? config.activateGroups.slice()
+          : null,
+        toggleGroups: Array.isArray(config.toggleGroups)
+          ? config.toggleGroups.slice()
+          : null,
         switchAction: config.switchAction || 'deactivate',
         color: config.color || spec.color,
         hit: false,
@@ -280,6 +319,12 @@
           item.phase += dt * item.moveSpeed;
           item.laneOffset =
             item.baseLaneOffset + Math.sin(item.phase) * item.moveRange;
+        }
+
+        // Timed pulsing trap zones alternate fairly between armed and cool phases
+        if (item.kind === 'trap_zone' && item.pulsing) {
+          const cycle = ((this._animClock + item.pulsePhase) % item.pulsePeriod) / item.pulsePeriod;
+          item.active = cycle < 0.6;
         }
 
         if (item.trackAligned) {
@@ -375,49 +420,64 @@
     }
 
     /**
-     * Activates, deactivates, or toggles hazards belonging to switch groups.
-     * @param {string} targetGroup
-     * @param {'deactivate'|'activate'|'toggle'} [action='deactivate']
+     * Activates, deactivates, or toggles hazards belonging to switch groups
+     * (supports single targets as well as multi-group Level 4 switch combinations).
+     * @param {string|null} targetGroup
+     * @param {'deactivate'|'activate'|'toggle'|'combo'} [action='deactivate']
      * @param {string|null} [alternateGroup=null]
+     * @param {{deactivateGroups?: string[], activateGroups?: string[], toggleGroups?: string[]}} [extra]
      * @returns {{deactivated: number, activated: number, affectedItems: Array<object>}}
      */
-    applySwitch(targetGroup, action = 'deactivate', alternateGroup = null) {
+    applySwitch(targetGroup, action = 'deactivate', alternateGroup = null, extra = {}) {
       let deactivated = 0;
       let activated = 0;
       const affectedItems = [];
+      const deactSet = new Set(extra.deactivateGroups || []);
+      const actSet = new Set(extra.activateGroups || []);
+      const togSet = new Set(extra.toggleGroups || []);
+
+      if (targetGroup) {
+        if (action === 'activate') actSet.add(targetGroup);
+        else if (action === 'toggle') togSet.add(targetGroup);
+        else deactSet.add(targetGroup);
+      }
+      if (alternateGroup) {
+        if (action === 'toggle') togSet.add(alternateGroup);
+        else actSet.add(alternateGroup);
+      }
 
       for (let i = 0; i < this.items.length; i += 1) {
         const item = this.items[i];
-        if (item.kind !== 'laser_gate') {
+        const isSwitchable =
+          item.kind === 'laser_gate' ||
+          item.kind === 'trap_zone' ||
+          (item.kind === 'blockade' && !item.permanent);
+        if (!isSwitchable || !item.switchGroup) {
           continue;
         }
-        if (targetGroup && item.switchGroup === targetGroup) {
-          const nextActive =
-            action === 'activate'
-              ? true
-              : action === 'toggle'
-                ? !item.active
-                : false;
-          if (item.active !== nextActive) {
-            item.active = nextActive;
-            if (nextActive) {
-              activated += 1;
-            } else {
-              deactivated += 1;
-            }
-            affectedItems.push(item);
+
+        let nextActive = item.active;
+        if (deactSet.has(item.switchGroup)) {
+          nextActive = false;
+        } else if (actSet.has(item.switchGroup)) {
+          nextActive = true;
+        } else if (togSet.has(item.switchGroup)) {
+          nextActive = !item.active;
+        } else {
+          continue;
+        }
+
+        if (item.active !== nextActive) {
+          item.active = nextActive;
+          if (item.kind === 'trap_zone') {
+            item.pulsing = false;
           }
-        } else if (alternateGroup && item.switchGroup === alternateGroup) {
-          const nextAlt = action === 'toggle' ? !item.active : true;
-          if (item.active !== nextAlt) {
-            item.active = nextAlt;
-            if (nextAlt) {
-              activated += 1;
-            } else {
-              deactivated += 1;
-            }
-            affectedItems.push(item);
+          if (nextActive) {
+            activated += 1;
+          } else {
+            deactivated += 1;
           }
+          affectedItems.push(item);
         }
       }
 
@@ -425,22 +485,30 @@
     }
 
     /**
-     * Deactivates armed laser gates within rangeS ahead of fromWorldS (EMP Pulse).
+     * Deactivates armed laser gates, switchable traps, and unlocked blockades
+     * within rangeS ahead of fromWorldS (EMP Pulse).
      * @param {number} fromWorldS
      * @param {number} [rangeS=720]
-     * @returns {Array<object>} Deactivated gates
+     * @returns {Array<object>} Deactivated hazards
      */
     pulseDeactivateAhead(fromWorldS, rangeS = 720) {
       const deactivatedGates = [];
       for (let i = 0; i < this.items.length; i += 1) {
         const item = this.items[i];
+        const empTarget =
+          item.kind === 'laser_gate' ||
+          item.kind === 'trap_zone' ||
+          (item.kind === 'blockade' && !item.permanent);
         if (
-          item.kind === 'laser_gate' &&
+          empTarget &&
           item.active &&
           item.worldS >= fromWorldS - 40 &&
           item.worldS <= fromWorldS + rangeS
         ) {
           item.active = false;
+          if (item.kind === 'trap_zone') {
+            item.pulsing = false;
+          }
           deactivatedGates.push(item);
         }
       }
@@ -448,11 +516,17 @@
     }
 
     /**
-     * Returns whether at least one armed laser gate is active on the track.
+     * Returns whether at least one armed switchable hazard is active on the track.
      */
     hasActiveEnvironmentalHazards() {
       for (let i = 0; i < this.items.length; i += 1) {
-        if (this.items[i].kind === 'laser_gate' && this.items[i].active) {
+        const item = this.items[i];
+        if (
+          (item.kind === 'laser_gate' ||
+            item.kind === 'trap_zone' ||
+            (item.kind === 'blockade' && !item.permanent)) &&
+          item.active
+        ) {
           return true;
         }
       }
@@ -480,6 +554,11 @@
           'reward-convoy',
           !highRewardLeft ? 'boost' : 'coin'
         );
+        return;
+      }
+
+      if (this.dangerousRoutesEnabled) {
+        this._spawnDangerousRoutesSplitWave(worldS, slice);
         return;
       }
 
@@ -599,6 +678,11 @@
       const roll = this._nextRand();
       const side = roll < 0.5 ? -1 : 1;
 
+      if (this.dangerousRoutesEnabled) {
+        this._spawnDangerousRoutesMainWave(worldS, slice, side, roll);
+        return;
+      }
+
       if (this.environmentalEnabled && this._waveIndex % 2 === 1) {
         // Strategic main-road toggle switch: flips left vs right gates ahead
         const grpA = `main-gate-a-${this._waveIndex}`;
@@ -689,6 +773,298 @@
           branch: 'main',
           worldS: worldS + 40,
           laneOffset: 0,
+        });
+      }
+    }
+
+    /**
+     * Spawns Level 4 split patterns: blocked routes, switch combos, mirage bait,
+     * and asymmetrical Risk vs Reward branches.
+     */
+    _spawnDangerousRoutesSplitWave(worldS, slice) {
+      const dangerBranch =
+        typeof this.track.getDangerBranchAtWorldS === 'function'
+          ? this.track.getDangerBranchAtWorldS(worldS) || 'right'
+          : 'right';
+      const safeBranch = dangerBranch === 'left' ? 'right' : 'left';
+      const mode = (slice.segment && slice.segment.routeMode) || 'risk-reward';
+      const seq = slice.segment;
+      const side = this._waveIndex % 2 === 0 ? -1 : 1;
+
+      // Spawn a single full blockade per blocked-vs-open fork without blocking twice
+      const cycleIndex = Math.floor(worldS / this.track.cycleLength);
+      const blockadeKey = `${cycleIndex}:${slice.sequenceIndex}`;
+
+      if (mode === 'blocked-vs-open') {
+        if (this._lastBlockadeKey !== blockadeKey) {
+          this._lastBlockadeKey = blockadeKey;
+          this.addObstacle({
+            kind: 'blockade',
+            branch: dangerBranch,
+            worldS: worldS + 75,
+            laneOffset: 0,
+            active: true,
+            permanent: true,
+            tag: 'BLOCKED',
+          });
+        } else {
+          this._spawnBranchPattern(worldS, dangerBranch, 'roadblock-pass', 'coin');
+        }
+        this._spawnBranchPattern(
+          worldS + 16,
+          safeBranch,
+          this._waveIndex % 2 === 0 ? 'cone-slalom' : 'moving-sweep',
+          this._waveIndex % 2 === 0 ? 'boost' : 'coin'
+        );
+        return;
+      }
+
+      if (mode === 'switch-combo') {
+        const grpA = `dr-combo-a-${slice.sequenceIndex}-${this._waveIndex}`;
+        const grpB = `dr-combo-b-${slice.sequenceIndex}-${this._waveIndex}`;
+
+        // Switch [A] on safeBranch disarms trap A; Switch [B] on dangerBranch disarms laser B + toggles trap A
+        this.addObstacle({
+          kind: 'switch',
+          branch: safeBranch,
+          worldS: worldS - 60,
+          laneOffset: -side * 42,
+          targetGroup: grpA,
+          switchAction: 'deactivate',
+          tag: 'A',
+        });
+        this.addObstacle({
+          kind: 'trap_zone',
+          branch: safeBranch,
+          worldS: worldS + 95,
+          laneOffset: -side * 40,
+          active: true,
+          switchGroup: grpA,
+          tag: 'A',
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: safeBranch,
+          worldS: worldS + 155,
+          laneOffset: side * 42,
+        });
+
+        this.addObstacle({
+          kind: 'switch',
+          branch: dangerBranch,
+          worldS: worldS - 55,
+          laneOffset: side * 42,
+          deactivateGroups: [grpB],
+          toggleGroups: [grpA],
+          switchAction: 'combo',
+          tag: 'B',
+        });
+        this.addObstacle({
+          kind: 'laser_gate',
+          branch: dangerBranch,
+          worldS: worldS + 95,
+          laneOffset: 0,
+          active: true,
+          switchGroup: grpB,
+          tag: 'B',
+        });
+        this.addObstacle({
+          kind: this._waveIndex % 2 === 0 ? 'repair' : 'boost',
+          branch: dangerBranch,
+          worldS: worldS + 150,
+          laneOffset: side * 40,
+          scoreBonus: 250,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: dangerBranch,
+          worldS: worldS + 195,
+          laneOffset: -side * 38,
+          scoreBonus: 200,
+        });
+        return;
+      }
+
+      if (mode === 'mirage-bait') {
+        // Fair decoy bait: shimmering coins at fork entrance guard an offset trap zone + moving drone
+        this.addObstacle({
+          kind: 'coin',
+          branch: dangerBranch,
+          worldS: worldS - 45,
+          laneOffset: side * 42,
+          bait: true,
+        });
+        this.addObstacle({
+          kind: 'trap_zone',
+          branch: dangerBranch,
+          worldS: worldS + 68,
+          laneOffset: side * 40,
+          active: true,
+          tag: 'BAIT',
+        });
+        this.addObstacle({
+          kind: 'moving',
+          branch: dangerBranch,
+          worldS: worldS + 155,
+          laneOffset: 0,
+          moveRange: 48,
+          moveSpeed: (this.config.movingSpeed / 40) * 1.25,
+          phase: this._nextRand() * Math.PI * 2,
+        });
+
+        // Honest alternate branch: single barrier at entry followed by clear boost/coin payoff
+        this.addObstacle({
+          kind: 'barrier',
+          branch: safeBranch,
+          worldS: worldS - 20,
+          laneOffset: -side * 44,
+        });
+        this.addObstacle({
+          kind: 'boost',
+          branch: safeBranch,
+          worldS: worldS + 90,
+          laneOffset: side * 42,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: safeBranch,
+          worldS: worldS + 145,
+          laneOffset: side * 42,
+        });
+        return;
+      }
+
+      // 'risk-reward': High-Risk/High-Reward vs Low-Risk/Standard Reward
+      this._spawnBranchPattern(worldS + 12, safeBranch, 'cone-slalom', 'coin');
+
+      this.addObstacle({
+        kind: 'trap_zone',
+        branch: dangerBranch,
+        worldS: worldS + 18,
+        laneOffset: side * 40,
+        active: true,
+        pulsing: true,
+        pulsePhase: (this._waveIndex % 3) * 0.65,
+        tag: 'TRAP',
+      });
+      this.addObstacle({
+        kind: 'moving',
+        branch: dangerBranch,
+        worldS: worldS + 118,
+        laneOffset: 0,
+        moveRange: 50,
+        moveSpeed: (this.config.movingSpeed / 40) * 1.25,
+        phase: this._nextRand() * Math.PI * 2,
+      });
+      this.addObstacle({
+        kind: 'coin',
+        branch: dangerBranch,
+        worldS: worldS + 40,
+        laneOffset: -side * 46,
+        scoreBonus: 250,
+      });
+      this.addObstacle({
+        kind: this._waveIndex % 2 === 0 ? 'repair' : 'boost',
+        branch: dangerBranch,
+        worldS: worldS + 175,
+        laneOffset: -side * 40,
+        scoreBonus: 250,
+      });
+    }
+
+    /**
+     * Spawns denser main-road hazards and dual-switch combinations for Level 4.
+     */
+    _spawnDangerousRoutesMainWave(worldS, _slice, side, roll) {
+      if (this._waveIndex % 2 === 1) {
+        // Multi-hazard switch combo: Flip switches [A] & [B] guarding twin lanes ahead
+        const grpL = `dr-main-l-${this._waveIndex}`;
+        const grpR = `dr-main-r-${this._waveIndex}`;
+        const leftBlockedFirst = this._waveIndex % 4 === 1;
+
+        this.addObstacle({
+          kind: 'switch',
+          branch: 'main',
+          worldS: worldS - 52,
+          laneOffset: side * 90,
+          toggleGroups: [grpL, grpR],
+          switchAction: 'toggle',
+          tag: 'A/B',
+        });
+        this.addObstacle({
+          kind: 'trap_zone',
+          branch: 'main',
+          worldS: worldS + 92,
+          laneOffset: -92,
+          active: leftBlockedFirst,
+          switchGroup: grpL,
+          tag: 'A',
+        });
+        this.addObstacle({
+          kind: 'laser_gate',
+          branch: 'main',
+          worldS: worldS + 92,
+          laneOffset: 92,
+          width: 132,
+          active: !leftBlockedFirst,
+          switchGroup: grpR,
+          tag: 'B',
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 150,
+          laneOffset: leftBlockedFirst ? 92 : -92,
+        });
+        return;
+      }
+
+      if (roll < 0.5) {
+        // High-density moving patrol + offset barrier
+        this.addObstacle({
+          kind: 'moving',
+          branch: 'main',
+          worldS,
+          laneOffset: 0,
+          moveRange: 118,
+          moveSpeed: (this.config.movingSpeed / 40) * 1.15,
+          phase: this._nextRand() * Math.PI * 2,
+        });
+        this.addObstacle({
+          kind: 'cone',
+          branch: 'main',
+          worldS: worldS + 95,
+          laneOffset: side * 120,
+        });
+        this.addObstacle({
+          kind: this._waveIndex % 3 === 0 ? 'boost' : 'coin',
+          branch: 'main',
+          worldS: worldS + 45,
+          laneOffset: -side * 100,
+        });
+      } else {
+        // Dual staggered barriers leaving clear S-chicane path
+        this.addObstacle({
+          kind: 'barrier',
+          branch: 'main',
+          worldS,
+          laneOffset: -96,
+        });
+        this.addObstacle({
+          kind: 'trap_zone',
+          branch: 'main',
+          worldS: worldS + 85,
+          laneOffset: 96,
+          active: true,
+          pulsing: true,
+          pulsePhase: 0.4,
+          tag: 'TRAP',
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 85,
+          laneOffset: -96,
         });
       }
     }
@@ -826,7 +1202,11 @@
           active: item.active,
           targetGroup: item.targetGroup,
           alternateGroup: item.alternateGroup,
+          deactivateGroups: item.deactivateGroups,
+          activateGroups: item.activateGroups,
+          toggleGroups: item.toggleGroups,
           switchAction: item.switchAction,
+          tag: item.tag,
           color: item.color,
           hit: item.hit,
         };
@@ -901,6 +1281,12 @@
           break;
         case 'switch':
           this._drawSwitchPad(ctx, item);
+          break;
+        case 'blockade':
+          this._drawBlockade(ctx, item);
+          break;
+        case 'trap_zone':
+          this._drawTrapZone(ctx, item);
           break;
         default:
           ctx.fillStyle = item.color;
@@ -991,15 +1377,19 @@
       ctx.translate(item.x, item.y);
       ctx.scale(spin, 1);
 
-      ctx.shadowColor = 'rgba(251, 191, 36, 0.65)';
+      const isBait = Boolean(item.bait);
+      const glitchRed = isBait && Math.floor(this._animClock * 10 + item.id) % 2 === 0;
+      ctx.shadowColor = glitchRed
+        ? 'rgba(255, 42, 95, 0.75)'
+        : 'rgba(251, 191, 36, 0.65)';
       ctx.shadowBlur = 10;
-      ctx.fillStyle = '#fbbf24';
+      ctx.fillStyle = glitchRed ? '#fb7185' : '#fbbf24';
       ctx.beginPath();
       ctx.arc(0, 0, item.radius, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#fef3c7';
+      ctx.strokeStyle = isBait ? '#fecdd3' : '#fef3c7';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, item.radius - 4, 0, Math.PI * 2);
@@ -1082,7 +1472,7 @@
         ctx.fillStyle = '#ffb703';
         ctx.font = '800 9px Consolas, ui-monospace, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('LASER', item.x + item.width * 0.5, item.y - 3);
+        ctx.fillText(item.tag ? `LASER [${item.tag}]` : 'LASER', item.x + item.width * 0.5, item.y - 3);
       } else {
         ctx.strokeStyle = 'rgba(34, 197, 94, 0.45)';
         ctx.lineWidth = 2;
@@ -1096,7 +1486,7 @@
         ctx.fillStyle = '#22c55e';
         ctx.font = '800 9px Consolas, ui-monospace, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('SAFE', item.x + item.width * 0.5, item.y - 3);
+        ctx.fillText(item.tag ? `SAFE [${item.tag}]` : 'SAFE', item.x + item.width * 0.5, item.y - 3);
       }
 
       // Emitter tips
@@ -1126,7 +1516,84 @@
       ctx.font = '800 9px Consolas, ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(item.switchAction === 'toggle' ? 'FLIP' : 'SW', 0, 0.5);
+      const swText = item.tag
+        ? item.tag
+        : item.switchAction === 'toggle'
+          ? 'FLIP'
+          : 'SW';
+      ctx.fillText(swText, 0, 0.5);
+    }
+
+    _drawBlockade(ctx, item) {
+      const isArmed = item.active !== false;
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(item.x, item.y, item.width, item.height);
+
+      if (!isArmed) {
+        ctx.strokeStyle = 'rgba(34, 197, 94, 0.6)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(item.x + 1, item.y + 1, item.width - 2, item.height - 2);
+        ctx.fillStyle = '#22c55e';
+        ctx.font = '800 10px Consolas, ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('ROUTE OPEN', item.x + item.width * 0.5, item.y + 16);
+        return;
+      }
+
+      // Red/white blockade stripes
+      for (let sx = item.x + 4; sx < item.x + item.width - 10; sx += 20) {
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(sx, item.y + 3, 10, item.height - 6);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(sx + 10, item.y + 3, 6, item.height - 6);
+      }
+
+      ctx.strokeStyle = '#ff2a5f';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(item.x + 1, item.y + 1, item.width - 2, item.height - 2);
+
+      ctx.fillStyle = '#fef2f2';
+      ctx.font = '900 10px Consolas, ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('⛔ BLOCKED', item.x + item.width * 0.5, item.y - 4);
+    }
+
+    _drawTrapZone(ctx, item) {
+      const isArmed = item.active !== false;
+      const pulse = 0.5 + 0.5 * Math.sin(this._animClock * 16 + item.id);
+
+      ctx.fillStyle = isArmed
+        ? `rgba(244, 63, 94, ${0.22 + pulse * 0.16})`
+        : 'rgba(15, 23, 42, 0.55)';
+      this._roundRect(ctx, item.x, item.y, item.width, item.height, 8);
+      ctx.fill();
+
+      ctx.strokeStyle = isArmed ? '#ff2a5f' : 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = isArmed ? 2.5 : 1.5;
+      if (!isArmed) {
+        ctx.setLineDash([5, 5]);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Interior electric hazard diagonal cross
+      ctx.strokeStyle = isArmed
+        ? `rgba(255, 183, 3, ${0.45 + pulse * 0.45})`
+        : 'rgba(148, 163, 184, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(item.x + 8, item.y + 8);
+      ctx.lineTo(item.x + item.width - 8, item.y + item.height - 8);
+      ctx.moveTo(item.x + item.width - 8, item.y + 8);
+      ctx.lineTo(item.x + 8, item.y + item.height - 8);
+      ctx.stroke();
+
+      ctx.fillStyle = isArmed ? '#fecdd3' : '#22c55e';
+      ctx.font = '800 9px Consolas, ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      const tagPart = item.tag ? ` [${item.tag}]` : '';
+      const label = isArmed ? `⚡ TRAP${tagPart}` : `SAFE${tagPart}`;
+      ctx.fillText(label, item.x + item.width * 0.5, item.y + item.height * 0.5 + 3);
     }
 
     _roundRect(ctx, x, y, width, height, radius) {
