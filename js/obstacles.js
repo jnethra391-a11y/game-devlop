@@ -119,6 +119,8 @@
       this._animClock = 0;
       this._rngState = 1337;
       this._lastBlockadeKey = '';
+      this._sliceTmp = {};
+      this._boundsCache = [];
       this.environmentalEnabled = false;
       this.speedChallengeEnabled = false;
       this.dangerousRoutesEnabled = false;
@@ -361,7 +363,10 @@
      * always remain strictly inside and aligned with their assigned track.
      */
     _syncItemScreenPosition(item) {
-      const slice = this.track.getSliceAtWorldS(item.worldS);
+      const slice =
+        typeof this.track.getSliceAtWorldSInto === 'function'
+          ? this.track.getSliceAtWorldSInto(item.worldS, this._sliceTmp)
+          : this.track.getSliceAtWorldS(item.worldS);
       const screenY = this.track.height - (item.worldS - this.track.distance);
       const halfSpan =
         item.shape === 'circle' ? item.radius : item.width * 0.5;
@@ -1208,52 +1213,51 @@
     }
 
     /**
-     * Returns normalized rect/circle hitboxes for CollisionSystem.
+     * Returns normalized rect/circle hitboxes for CollisionSystem using a
+     * pre-allocated array pool to avoid per-frame GC allocations.
      * @returns {Array<object>}
      */
     getActiveBounds() {
-      return this.items.map((item) => {
-        const base = {
-          id: item.id,
-          ref: item,
-          kind: item.kind,
-          category: item.category,
-          damage: item.damage,
-          scoreBonus: item.scoreBonus,
-          energyBonus: item.energyBonus,
-          healAmount: item.healAmount,
-          boostDuration: item.boostDuration,
-          active: item.active,
-          targetGroup: item.targetGroup,
-          alternateGroup: item.alternateGroup,
-          deactivateGroups: item.deactivateGroups,
-          activateGroups: item.activateGroups,
-          toggleGroups: item.toggleGroups,
-          switchAction: item.switchAction,
-          tag: item.tag,
-          color: item.color,
-          hit: item.hit,
-        };
-
-        if (item.shape === 'circle') {
-          return {
-            ...base,
-            type: 'circle',
-            x: item.x,
-            y: item.y,
-            radius: item.radius,
-          };
+      const count = this.items.length;
+      for (let i = 0; i < count; i += 1) {
+        const item = this.items[i];
+        let entry = this._boundsCache[i];
+        if (!entry) {
+          entry = {};
+          this._boundsCache[i] = entry;
         }
-
-        return {
-          ...base,
-          type: 'rect',
-          x: item.x,
-          y: item.y,
-          width: item.width,
-          height: item.height,
-        };
-      });
+        entry.id = item.id;
+        entry.ref = item;
+        entry.kind = item.kind;
+        entry.category = item.category;
+        entry.damage = item.damage;
+        entry.scoreBonus = item.scoreBonus;
+        entry.energyBonus = item.energyBonus;
+        entry.healAmount = item.healAmount;
+        entry.boostDuration = item.boostDuration;
+        entry.active = item.active;
+        entry.targetGroup = item.targetGroup;
+        entry.alternateGroup = item.alternateGroup;
+        entry.deactivateGroups = item.deactivateGroups;
+        entry.activateGroups = item.activateGroups;
+        entry.toggleGroups = item.toggleGroups;
+        entry.switchAction = item.switchAction;
+        entry.tag = item.tag;
+        entry.color = item.color;
+        entry.hit = item.hit;
+        entry.x = item.x;
+        entry.y = item.y;
+        if (item.shape === 'circle') {
+          entry.type = 'circle';
+          entry.radius = item.radius;
+        } else {
+          entry.type = 'rect';
+          entry.width = item.width;
+          entry.height = item.height;
+        }
+      }
+      this._boundsCache.length = count;
+      return this._boundsCache;
     }
 
     /**

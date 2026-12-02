@@ -14,6 +14,7 @@
   <!-- Modular game scripts loaded in dependency order (no backend required) -->
   <script defer src="js/audio.js"></script>
   <script defer src="js/levels.js"></script>
+  <script defer src="js/storage.js"></script>
   <script defer src="js/track.js"></script>
   <script defer src="js/player.js"></script>
   <script defer src="js/obstacles.js"></script>
@@ -267,11 +268,19 @@
                 <div class="setting-row setting-row--danger">
                   <div class="setting-info">
                     <span class="setting-title">CAREER PROGRESS</span>
-                    <span class="setting-desc">Lock sectors back to Sector 01</span>
+                    <span class="setting-desc">Lock sectors back to Sector 01 &amp; reset coins</span>
                   </div>
                   <button id="set-reset-progress-btn" class="btn-ghost setting-reset" type="button">
                     RESET PROGRESS
                   </button>
+                </div>
+
+                <div id="reset-confirm-panel" class="reset-confirm-panel is-hidden" role="alert">
+                  <span class="reset-confirm-text">Erase all unlocked levels, best scores &amp; coins? (Settings stay saved)</span>
+                  <div class="reset-confirm-actions">
+                    <button id="confirm-reset-btn" class="sim-btn sim-btn--danger" type="button">CONFIRM RESET</button>
+                    <button id="cancel-reset-btn" class="sim-btn" type="button">CANCEL</button>
+                  </div>
                 </div>
               </div>
 

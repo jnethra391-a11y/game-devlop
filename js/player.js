@@ -38,6 +38,15 @@
       // Forward boost / acceleration visual state (0..1)
       this.accelerationLevel = 0;
       this._animClock = 0;
+      this._cachedBodyGrad = null;
+      this._cachedBodyGradCtx = null;
+      this._hitboxCache = {
+        type: 'rect',
+        x: 0,
+        y: 0,
+        width: this.width - 8,
+        height: this.height - 10,
+      };
 
       // Health, damage & temporary invulnerability system
       this.maxHealth = 3;
@@ -438,13 +447,11 @@
      * Returns a slightly inset sprite hitbox for accurate, fair collisions.
      */
     getHitbox() {
-      return {
-        type: 'rect',
-        x: this.x + 4,
-        y: this.y + 5,
-        width: this.width - 8,
-        height: this.height - 10,
-      };
+      this._hitboxCache.x = this.x + 4;
+      this._hitboxCache.y = this.y + 5;
+      this._hitboxCache.width = this.width - 8;
+      this._hitboxCache.height = this.height - 10;
+      return this._hitboxCache;
     }
 
     /**
@@ -534,7 +541,7 @@
       this._roundRect(ctx, halfW - 3, halfH - 25, 6, 18, 2);
       ctx.fill();
 
-      // Twin animated engine exhaust flames
+      // Twin animated engine exhaust flames (loop without per-frame array/closure allocation)
       const baseFlame = 9 + this.accelerationLevel * 16;
       const flameLen = baseFlame + flamePulse * (6 + this.accelerationLevel * 6);
       const outerColor =
@@ -542,7 +549,8 @@
           ? 'rgba(255, 183, 3, 0.9)'
           : 'rgba(0, 229, 255, 0.85)';
 
-      [-10, 4].forEach((offsetX) => {
+      for (let fIdx = 0; fIdx < 2; fIdx += 1) {
+        const offsetX = fIdx === 0 ? -10 : 4;
         ctx.fillStyle = outerColor;
         ctx.beginPath();
         ctx.moveTo(offsetX, halfH - 2);
@@ -558,7 +566,7 @@
         ctx.lineTo(offsetX + 3, halfH + flameLen * 0.55);
         ctx.closePath();
         ctx.fill();
-      });
+      }
 
       // Route-tinted neon chassis underglow
       ctx.shadowColor =
@@ -567,12 +575,16 @@
           : 'rgba(0, 229, 255, 0.65)';
       ctx.shadowBlur = 14 + this.accelerationLevel * 10;
 
-      // Sculpted metallic body shell
-      const bodyGrad = ctx.createLinearGradient(-halfW, -halfH, halfW, halfH);
-      bodyGrad.addColorStop(0, '#22d3ee');
-      bodyGrad.addColorStop(0.55, '#00b4d8');
-      bodyGrad.addColorStop(1, '#0284c7');
-      ctx.fillStyle = bodyGrad;
+      // Sculpted metallic body shell (gradient cached per canvas context)
+      if (!this._cachedBodyGrad || this._cachedBodyGradCtx !== ctx) {
+        const bodyGrad = ctx.createLinearGradient(-halfW, -halfH, halfW, halfH);
+        bodyGrad.addColorStop(0, '#22d3ee');
+        bodyGrad.addColorStop(0.55, '#00b4d8');
+        bodyGrad.addColorStop(1, '#0284c7');
+        this._cachedBodyGrad = bodyGrad;
+        this._cachedBodyGradCtx = ctx;
+      }
+      ctx.fillStyle = this._cachedBodyGrad;
 
       ctx.beginPath();
       ctx.moveTo(-halfW + 9, -halfH);

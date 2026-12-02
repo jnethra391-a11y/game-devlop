@@ -46,6 +46,10 @@
       this.segments = [];
       this.cycleLength = 0;
       this.decisionWindow = 260;
+      this._slicePool = [];
+      this._renderSliceTmp = {};
+      this._backdropGrad = null;
+      this._backdropGradCtx = null;
       this.level = SplitTrack.LevelRegistry.getByIndex(0);
 
       this.setLevel(this.level);
@@ -267,6 +271,16 @@
      * @param {number} worldS
      */
     getSliceAtWorldS(worldS) {
+      return this.getSliceAtWorldSInto(worldS, {});
+    }
+
+    /**
+     * Populates a pre-allocated slice object with road geometry at worldS,
+     * eliminating per-frame object allocations during rendering and updates.
+     * @param {number} worldS
+     * @param {object} out
+     */
+    getSliceAtWorldSInto(worldS, out) {
       const cycleS =
         ((worldS % this.cycleLength) + this.cycleLength) % this.cycleLength;
 
@@ -314,26 +328,25 @@
 
       const curveRate = activeSeg.halfGap * dSplitDs;
 
-      return {
-        worldS,
-        cycleS,
-        segment: activeSeg,
-        segmentType: activeSeg.type,
-        sequenceIndex: activeSeg.sequenceIndex,
-        sequenceLabel: activeSeg.label,
-        localT,
-        splitFactor,
-        halfGap,
-        centerX,
-        leftOuterX,
-        leftInnerX,
-        rightInnerX,
-        rightOuterX,
-        leftCenterX: (leftOuterX + leftInnerX) * 0.5,
-        rightCenterX: (rightInnerX + rightOuterX) * 0.5,
-        leftSlopeAngle: -Math.atan(curveRate),
-        rightSlopeAngle: Math.atan(curveRate),
-      };
+      out.worldS = worldS;
+      out.cycleS = cycleS;
+      out.segment = activeSeg;
+      out.segmentType = activeSeg.type;
+      out.sequenceIndex = activeSeg.sequenceIndex;
+      out.sequenceLabel = activeSeg.label;
+      out.localT = localT;
+      out.splitFactor = splitFactor;
+      out.halfGap = halfGap;
+      out.centerX = centerX;
+      out.leftOuterX = leftOuterX;
+      out.leftInnerX = leftInnerX;
+      out.rightInnerX = rightInnerX;
+      out.rightOuterX = rightOuterX;
+      out.leftCenterX = (leftOuterX + leftInnerX) * 0.5;
+      out.rightCenterX = (rightInnerX + rightOuterX) * 0.5;
+      out.leftSlopeAngle = -Math.atan(curveRate);
+      out.rightSlopeAngle = Math.atan(curveRate);
+      return out;
     }
 
     /**
@@ -600,24 +613,34 @@
     }
 
     _sampleScreenSlices() {
-      const slices = [];
       const pad = 16;
+      let idx = 0;
       for (let y = -pad; y <= this.height + pad; y += this.sliceStep) {
-        const s = this.getSliceAtScreenY(y);
-        s.y = y;
-        slices.push(s);
+        let slot = this._slicePool[idx];
+        if (!slot) {
+          slot = {};
+          this._slicePool[idx] = slot;
+        }
+        this.getSliceAtWorldSInto(this.screenYToWorldS(y), slot);
+        slot.y = y;
+        idx += 1;
       }
-      return slices;
+      this._slicePool.length = idx;
+      return this._slicePool;
     }
 
     _renderBackdropGrid(ctx) {
       ctx.save();
 
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
-      bgGrad.addColorStop(0, '#060a14');
-      bgGrad.addColorStop(0.5, '#0b1222');
-      bgGrad.addColorStop(1, '#070c18');
-      ctx.fillStyle = bgGrad;
+      if (!this._backdropGrad || this._backdropGradCtx !== ctx) {
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
+        bgGrad.addColorStop(0, '#060a14');
+        bgGrad.addColorStop(0.5, '#0b1222');
+        bgGrad.addColorStop(1, '#070c18');
+        this._backdropGrad = bgGrad;
+        this._backdropGradCtx = ctx;
+      }
+      ctx.fillStyle = this._backdropGrad;
       ctx.fillRect(0, 0, this.width, this.height);
 
       ctx.strokeStyle = 'rgba(0, 229, 255, 0.045)';

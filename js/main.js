@@ -11,6 +11,9 @@
   ];
 
   function bootstrap() {
+    if (global.__splitTrackBooted) {
+      return;
+    }
     const GameState = SplitTrack.GameState;
     const canvas = document.getElementById('game-canvas');
     const canvasViewport = document.getElementById('canvas-viewport');
@@ -18,6 +21,7 @@
     if (!canvas || !GameState) {
       return;
     }
+    global.__splitTrackBooted = true;
 
     const overlays = {
       [GameState.LOADING]: document.getElementById('loading-screen'),
@@ -45,6 +49,9 @@
       setShakeBtn: document.getElementById('set-shake-btn'),
       setControlsBtn: document.getElementById('set-controls-btn'),
       setResetProgressBtn: document.getElementById('set-reset-progress-btn'),
+      resetConfirmPanel: document.getElementById('reset-confirm-panel'),
+      confirmResetBtn: document.getElementById('confirm-reset-btn'),
+      cancelResetBtn: document.getElementById('cancel-reset-btn'),
       readyLevelName: document.getElementById('ready-level-name'),
       readyBriefing: document.getElementById('ready-briefing'),
       lcCard: document.getElementById('lc-card'),
@@ -151,8 +158,11 @@
         ui.cabinet.classList.toggle('controls-touch', cfg.controlMode === 'touch');
         ui.cabinet.classList.toggle('controls-keyboard', cfg.controlMode === 'keyboard');
       }
-      if (ui.setResetProgressBtn && !resetConfirmArmed) {
-        ui.setResetProgressBtn.textContent = 'RESET PROGRESS';
+      if (ui.resetConfirmPanel) {
+        ui.resetConfirmPanel.classList.toggle('is-hidden', !resetConfirmArmed);
+      }
+      if (ui.setResetProgressBtn) {
+        ui.setResetProgressBtn.classList.toggle('is-hidden', resetConfirmArmed);
       }
     };
 
@@ -165,7 +175,7 @@
 
       if (ui.levelProgressSummary) {
         const snap = game.getSnapshot();
-        ui.levelProgressSummary.textContent = `Sectors unlocked: ${snap.highestUnlocked + 1} / ${levels.length} · Completed: ${snap.completedCount}`;
+        ui.levelProgressSummary.textContent = `Sectors unlocked: ${snap.highestUnlocked + 1} / ${levels.length} · Cleared: ${snap.completedCount} · Coins: ${snap.totalCoins}`;
       }
 
       levels.forEach((level, idx) => {
@@ -277,7 +287,7 @@
 
       if (state === GameState.MAIN_MENU) {
         if (ui.menuProgress) {
-          ui.menuProgress.textContent = `SECTORS UNLOCKED: ${(snapshot.highestUnlocked ?? 0) + 1} / ${snapshot.totalLevels ?? 6} · CLEARED: ${snapshot.completedCount ?? 0}`;
+          ui.menuProgress.textContent = `SECTORS UNLOCKED: ${(snapshot.highestUnlocked ?? 0) + 1} / ${snapshot.totalLevels ?? 6} · COINS: ${snapshot.totalCoins ?? 0}`;
         }
       } else if (state === GameState.LEVEL_SELECT) {
         renderLevelList(game.levelIndex);
@@ -377,7 +387,7 @@
     // Main Menu actions
     bindClick('play-btn', () => {
       if (!game.isLevelUnlocked(game.levelIndex)) {
-        game.selectLevel(game.progress.highestUnlocked || 0);
+        game.selectLevel(game.getHighestUnlockedLevel(), { enforceUnlock: true });
       }
       game.transitionTo(GameState.READY);
     });
@@ -438,11 +448,11 @@
       syncSettingsUI(updated);
     });
     bindClick('set-reset-progress-btn', () => {
+      resetConfirmArmed = true;
+      syncSettingsUI(game.settings);
+    });
+    bindClick('confirm-reset-btn', () => {
       if (!resetConfirmArmed) {
-        resetConfirmArmed = true;
-        if (ui.setResetProgressBtn) {
-          ui.setResetProgressBtn.textContent = 'CONFIRM RESET?';
-        }
         return;
       }
       resetConfirmArmed = false;
@@ -450,9 +460,21 @@
       audio.playCue('toggle');
       syncSettingsUI(game.settings);
     });
+    bindClick('cancel-reset-btn', () => {
+      resetConfirmArmed = false;
+      audio.playCue('toggle');
+      syncSettingsUI(game.settings);
+    });
 
-    // Ready actions
-    bindClick('launch-btn', () => game.transitionTo(GameState.PLAYING));
+    // Ready actions (verify sector unlock even if DOM was modified externally)
+    bindClick('launch-btn', () => {
+      if (!game.isLevelUnlocked(game.levelIndex)) {
+        game.selectLevel(game.getHighestUnlockedLevel());
+        game.transitionTo(GameState.LEVEL_SELECT);
+        return;
+      }
+      game.transitionTo(GameState.PLAYING);
+    });
     bindClick('ready-levels-btn', () => game.transitionTo(GameState.LEVEL_SELECT));
 
     // Pause / Resume actions

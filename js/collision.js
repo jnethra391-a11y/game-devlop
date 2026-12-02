@@ -11,6 +11,7 @@
   class CollisionSystem {
     constructor() {
       this._hitObstacleIds = new Set();
+      this._activeIdsScratch = new Set();
       this._boundaryCooldown = 0;
     }
 
@@ -127,18 +128,20 @@
           : player.getBounds();
       const obstacles = obstacleManager.getActiveBounds();
 
-      // Prune registry entries for obstacles no longer active
-      const activeIds = new Set();
-      for (let i = 0; i < obstacles.length; i += 1) {
-        if (obstacles[i].id !== undefined) {
-          activeIds.add(obstacles[i].id);
+      // Prune registry entries only when tracked hits exist, reusing scratch Set
+      if (this._hitObstacleIds.size > 0) {
+        this._activeIdsScratch.clear();
+        for (let i = 0; i < obstacles.length; i += 1) {
+          if (obstacles[i].id !== undefined) {
+            this._activeIdsScratch.add(obstacles[i].id);
+          }
         }
+        this._hitObstacleIds.forEach((id) => {
+          if (!this._activeIdsScratch.has(id)) {
+            this._hitObstacleIds.delete(id);
+          }
+        });
       }
-      this._hitObstacleIds.forEach((id) => {
-        if (!activeIds.has(id)) {
-          this._hitObstacleIds.delete(id);
-        }
-      });
 
       for (let i = 0; i < obstacles.length; i += 1) {
         const obs = obstacles[i];

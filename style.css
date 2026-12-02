@@ -921,6 +921,30 @@ body {
   padding: 7px 12px;
 }
 
+.reset-confirm-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 77, 109, 0.55);
+  background: rgba(69, 10, 24, 0.72);
+}
+
+.reset-confirm-text {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fecdd3;
+}
+
+.reset-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .setting-slider {
   width: 120px;
   accent-color: var(--accent-cyan);
