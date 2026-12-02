@@ -70,7 +70,6 @@
       goTime: document.getElementById('go-time'),
       pauseBtn: document.getElementById('pause-btn'),
       muteBtn: document.getElementById('mute-toggle'),
-      simControls: document.getElementById('sim-controls'),
       touchControls: document.getElementById('touch-controls'),
       touchLeft: document.getElementById('touch-left'),
       touchRight: document.getElementById('touch-right'),
@@ -262,10 +261,6 @@
         ui.pauseBtn.classList.toggle('is-hidden', !canPause);
         ui.pauseBtn.textContent = state === GameState.PAUSED ? 'RESUME' : 'PAUSE';
         ui.pauseBtn.setAttribute('aria-pressed', String(state === GameState.PAUSED));
-      }
-
-      if (ui.simControls) {
-        ui.simControls.classList.toggle('is-hidden', state !== GameState.PLAYING);
       }
 
       if (ui.touchControls) {
@@ -496,10 +491,6 @@
     bindClick('retry-btn', () => game.transitionTo(GameState.READY));
     bindClick('go-levels-btn', () => game.transitionTo(GameState.LEVEL_SELECT));
     bindClick('go-menu-btn', () => game.transitionTo(GameState.MAIN_MENU));
-
-    // Quick test completion / game over triggers during PLAYING
-    bindClick('demo-complete-btn', () => game.transitionTo(GameState.LEVEL_COMPLETE));
-    bindClick('demo-gameover-btn', () => game.transitionTo(GameState.GAME_OVER));
 
     // Audio toggle
     if (ui.muteBtn) {

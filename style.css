@@ -960,7 +960,7 @@ body {
   display: none !important;
 }
 
-/* Placeholder Summary Grid */
+/* Results Summary Grid */
 .summary-grid {
   margin-top: 16px;
   display: grid;
@@ -1027,13 +1027,7 @@ body {
   gap: 8px;
 }
 
-.sim-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.sim-btn {
+.compact-btn {
   appearance: none;
   padding: 4px 9px;
   border-radius: 6px;
@@ -1047,7 +1041,7 @@ body {
   cursor: pointer;
 }
 
-.sim-btn--danger {
+.compact-btn--danger {
   border-color: rgba(255, 77, 109, 0.45);
   background: rgba(255, 77, 109, 0.12);
   color: var(--accent-coral);
