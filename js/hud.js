@@ -4,102 +4,115 @@
   const SplitTrack = (global.SplitTrack = global.SplitTrack || {});
 
   /**
-   * HUD renders arcade telemetry overlays directly on the canvas
-   * (sector badge, score, speed, and engine foundation status).
+   * HUD manages all DOM-based telemetry UI updates (score, timer, level,
+   * resources, and cabinet status pill), completely decoupled from Canvas rendering.
    */
   class HUD {
-    constructor() {
-      this.score = 0;
-      this.speedKmh = 0;
-      this.levelName = 'SECTOR 01 // NEON BAY';
+    constructor(elements = {}) {
+      this.els = {
+        score: elements.score || null,
+        timer: elements.timer || null,
+        level: elements.level || null,
+        energyBar: elements.energyBar || null,
+        energyValue: elements.energyValue || null,
+        shields: elements.shields || null,
+        statusPill: elements.statusPill || null,
+      };
+
+      this._cache = {
+        score: '',
+        timer: '',
+        level: '',
+        energy: '',
+        shields: '',
+        status: '',
+      };
     }
 
     /**
-     * Syncs HUD values from the current game state.
-     * @param {{score: number, speed: number, levelName: string}} state
+     * Updates HUD DOM elements only when formatted values change.
+     * @param {{
+     *   score: number,
+     *   elapsedTime: number,
+     *   levelName: string,
+     *   levelNumber: number,
+     *   energy: number,
+     *   shields: number,
+     *   maxShields: number,
+     *   mode: string
+     * }} state
      */
     update(state) {
-      this.score = Math.floor(state.score || 0);
-      this.speedKmh = Math.round((state.speed || 0) * 0.45);
-      if (state.levelName) {
-        this.levelName = state.levelName;
+      const scoreText = String(Math.max(0, Math.floor(state.score || 0))).padStart(6, '0');
+      if (this.els.score && this._cache.score !== scoreText) {
+        this.els.score.textContent = scoreText;
+        this._cache.score = scoreText;
+      }
+
+      const timerText = this._formatTime(state.elapsedTime || 0);
+      if (this.els.timer && this._cache.timer !== timerText) {
+        this.els.timer.textContent = timerText;
+        this._cache.timer = timerText;
+      }
+
+      const levelLabel = this._formatLevel(state.levelNumber, state.levelName);
+      if (this.els.level && this._cache.level !== levelLabel) {
+        this.els.level.textContent = levelLabel;
+        this._cache.level = levelLabel;
+      }
+
+      const energyPct = Math.max(0, Math.min(100, Math.round(state.energy ?? 100)));
+      const energyText = `${energyPct}%`;
+      if (this._cache.energy !== energyText) {
+        if (this.els.energyValue) {
+          this.els.energyValue.textContent = energyText;
+        }
+        if (this.els.energyBar) {
+          this.els.energyBar.style.width = energyText;
+        }
+        this._cache.energy = energyText;
+      }
+
+      const shieldsText = `${state.shields ?? 3} / ${state.maxShields ?? 3}`;
+      if (this.els.shields && this._cache.shields !== shieldsText) {
+        this.els.shields.textContent = shieldsText;
+        this._cache.shields = shieldsText;
+      }
+
+      const statusText = this._formatStatus(state.mode);
+      if (this.els.statusPill && this._cache.status !== statusText) {
+        this.els.statusPill.textContent = statusText;
+        this._cache.status = statusText;
       }
     }
 
-    /**
-     * Draws clean arcade HUD panels without overlapping the top-right audio control.
-     * @param {CanvasRenderingContext2D} ctx
-     * @param {{mode: string, width: number, height: number}} view
-     */
-    render(ctx, view) {
-      ctx.save();
-
-      // Top-left sector & score telemetry card
-      ctx.fillStyle = 'rgba(9, 14, 26, 0.78)';
-      ctx.strokeStyle = 'rgba(0, 229, 255, 0.32)';
-      ctx.lineWidth = 1;
-      this._roundRect(ctx, 16, 16, 250, 62, 10);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#00e5ff';
-      ctx.font = '700 11px Consolas, ui-monospace, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(this.levelName, 28, 36);
-
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '800 20px "Segoe UI", system-ui, sans-serif';
-      const formattedScore = String(this.score).padStart(6, '0');
-      ctx.fillText(`SCORE  ${formattedScore}`, 28, 62);
-
-      // Bottom-left speed gauge
-      const gaugeY = view.height - 64;
-      ctx.fillStyle = 'rgba(9, 14, 26, 0.78)';
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-      this._roundRect(ctx, 16, gaugeY, 152, 48, 10);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '700 10px Consolas, ui-monospace, monospace';
-      ctx.fillText('SPEED', 28, gaugeY + 18);
-
-      ctx.fillStyle = '#ffb703';
-      ctx.font = '800 18px Consolas, ui-monospace, monospace';
-      ctx.fillText(`${String(this.speedKmh).padStart(3, '0')} KM/H`, 28, gaugeY + 38);
-
-      // Ready-state banner when user clicks Start
-      if (view.mode === 'READY') {
-        const pillW = 300;
-        const pillX = (view.width - pillW) * 0.5;
-        ctx.fillStyle = 'rgba(9, 14, 26, 0.82)';
-        ctx.strokeStyle = 'rgba(0, 229, 255, 0.45)';
-        this._roundRect(ctx, pillX, 16, pillW, 34, 999);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = '700 12px Consolas, ui-monospace, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('FOUNDATION ACTIVE // READY FOR GAMEPLAY', view.width * 0.5, 37);
-      }
-
-      ctx.restore();
+    _formatTime(seconds) {
+      const clamped = Math.max(0, seconds);
+      const mins = Math.floor(clamped / 60);
+      const secs = Math.floor(clamped % 60);
+      const tenths = Math.floor((clamped * 10) % 10);
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
     }
 
-    _roundRect(ctx, x, y, width, height, radius) {
-      const r = Math.min(radius, width * 0.5, height * 0.5);
-      ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.lineTo(x + width - r, y);
-      ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-      ctx.lineTo(x + width, y + height - r);
-      ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-      ctx.lineTo(x + r, y + height);
-      ctx.quadraticCurveTo(x, y + height, x, y + height - r);
-      ctx.lineTo(x, y + r);
-      ctx.quadraticCurveTo(x, y, x + r, y);
-      ctx.closePath();
+    _formatLevel(levelNumber, levelName) {
+      const num = String(levelNumber || 1).padStart(2, '0');
+      if (!levelName) {
+        return `LVL ${num}`;
+      }
+      const shortName = levelName.includes('//')
+        ? levelName.split('//')[1].trim()
+        : levelName;
+      return `LVL ${num} // ${shortName}`;
+    }
+
+    _formatStatus(mode) {
+      if (mode === 'READY') {
+        return 'RACING VIEWPORT ACTIVE';
+      }
+      if (mode === 'TITLE') {
+        return 'PRESS START';
+      }
+      return 'LOADING';
     }
   }
 

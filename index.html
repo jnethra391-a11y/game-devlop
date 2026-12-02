@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>SPLIT TRACK // Arcade Racing</title>
   <link
     rel="icon"
@@ -24,66 +24,114 @@
 </head>
 <body>
   <main class="app-shell">
-    <section id="game-container" class="game-container" aria-label="Split Track Racing Game">
-      <canvas id="game-canvas" width="960" height="600"></canvas>
-
-      <!-- Top-right quick utility bar -->
-      <div class="top-controls">
-        <button
-          id="mute-toggle"
-          class="icon-btn"
-          type="button"
-          aria-pressed="false"
-          title="Toggle Audio"
-        >
-          AUDIO: ON
-        </button>
-      </div>
-
-      <!-- Loading Screen Overlay -->
-      <div id="loading-screen" class="overlay overlay--loading" role="status" aria-live="polite">
-        <div class="overlay-card">
-          <div class="brand-badge">ARCADE EDITION // 2D</div>
-          <h1 class="game-title">
-            SPLIT <span class="accent">TRACK</span>
-          </h1>
-          <p class="game-subtitle">Dual-Lane High-Speed Arcade Racer</p>
-
-          <div class="loading-meter" aria-hidden="true">
-            <div id="loading-bar" class="loading-bar"></div>
+    <section id="game-container" class="arcade-cabinet" aria-label="Split Track Racing Game">
+      <!-- Top HUD Area: Score, Timer, Level, Resources, Audio -->
+      <header id="hud-bar" class="hud-bar" aria-label="Game Telemetry">
+        <div class="hud-group hud-group--metrics">
+          <div class="hud-cell">
+            <span class="hud-label">SCORE</span>
+            <span id="hud-score" class="hud-value hud-value--cyan">000000</span>
           </div>
 
-          <div class="loading-meta">
-            <span id="loading-status">Initializing systems...</span>
-            <span id="loading-percent">0%</span>
+          <div class="hud-cell">
+            <span class="hud-label">TIME</span>
+            <span id="hud-timer" class="hud-value">00:00.0</span>
+          </div>
+
+          <div class="hud-cell">
+            <span class="hud-label">LEVEL</span>
+            <span id="hud-level" class="hud-value hud-value--amber">LVL 01 // NEON BAY</span>
+          </div>
+        </div>
+
+        <div class="hud-group hud-group--resources">
+          <div class="hud-cell hud-cell--resource">
+            <div class="hud-resource-head">
+              <span class="hud-label">BOOST</span>
+              <span id="hud-energy-value" class="hud-mini-value">100%</span>
+            </div>
+            <div class="resource-track" aria-hidden="true">
+              <div id="hud-energy-bar" class="resource-fill" style="width: 100%;"></div>
+            </div>
+          </div>
+
+          <div class="hud-cell hud-cell--shields">
+            <span class="hud-label">SHIELD</span>
+            <span id="hud-shields" class="hud-value hud-value--coral" aria-label="Shields remaining">3 / 3</span>
+          </div>
+
+          <button
+            id="mute-toggle"
+            class="icon-btn"
+            type="button"
+            aria-pressed="false"
+            title="Toggle Audio (M)"
+          >
+            AUDIO: ON
+          </button>
+        </div>
+      </header>
+
+      <!-- Central Racing Environment (Aspect-Ratio Locked Canvas Viewport) -->
+      <div id="stage-frame" class="stage-frame">
+        <div id="canvas-viewport" class="canvas-viewport">
+          <canvas id="game-canvas" width="960" height="600"></canvas>
+
+          <!-- Loading Screen Overlay -->
+          <div id="loading-screen" class="overlay overlay--loading" role="status" aria-live="polite">
+            <div class="overlay-card">
+              <div class="brand-badge">ARCADE EDITION // 2D</div>
+              <h1 class="game-title">
+                SPLIT <span class="accent">TRACK</span>
+              </h1>
+              <p class="game-subtitle">Dual-Lane High-Speed Arcade Racer</p>
+
+              <div class="loading-meter" aria-hidden="true">
+                <div id="loading-bar" class="loading-bar"></div>
+              </div>
+
+              <div class="loading-meta">
+                <span id="loading-status">Initializing systems...</span>
+                <span id="loading-percent">0%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Title / Ready State Overlay -->
+          <div id="title-screen" class="overlay overlay--title is-hidden">
+            <div class="overlay-card overlay-card--title">
+              <div class="brand-badge">SYSTEMS READY</div>
+              <h2 class="game-title game-title--lg">
+                SPLIT <span class="accent">TRACK</span>
+              </h2>
+              <p class="game-subtitle">
+                Hold your line across the neon split-highway.
+              </p>
+
+              <div class="title-actions">
+                <button id="start-btn" class="btn-primary" type="button">
+                  PRESS START
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- Title / Ready State Overlay -->
-      <div id="title-screen" class="overlay overlay--title is-hidden">
-        <div class="overlay-card overlay-card--title">
-          <div class="brand-badge">SYSTEMS READY</div>
-          <h2 class="game-title game-title--lg">
-            SPLIT <span class="accent">TRACK</span>
-          </h2>
-          <p class="game-subtitle">
-            Choose your line when the asphalt divides.
-          </p>
-
-          <div class="title-actions">
-            <button id="start-btn" class="btn-primary" type="button">
-              PRESS START
-            </button>
-          </div>
-
-          <div class="controls-hint">
-            <span><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> Steer</span>
-            <span><kbd>SPACE</kbd> Start / Boost</span>
-            <span><kbd>M</kbd> Mute</span>
-          </div>
+      <!-- Bottom Control Instruction Area -->
+      <footer id="control-bar" class="control-bar" aria-label="Controls">
+        <div class="control-list control-list--desktop">
+          <span class="control-item"><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> Steer</span>
+          <span class="control-item"><kbd>SPACE</kbd> Boost</span>
+          <span class="control-item"><kbd>M</kbd> Mute Audio</span>
         </div>
-      </div>
+        <div class="control-list control-list--mobile">
+          <span class="control-item"><strong>TAP LEFT / RIGHT</strong> Steer</span>
+          <span class="control-item"><strong>HOLD</strong> Boost</span>
+          <span class="control-item"><strong>AUDIO</strong> Top Right</span>
+        </div>
+        <div id="status-pill" class="status-pill">STANDBY</div>
+      </footer>
     </section>
   </main>
 </body>

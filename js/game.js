@@ -7,18 +7,22 @@
   const LOGICAL_HEIGHT = 600;
 
   /**
-   * Game coordinates the core animation loop, canvas scaling,
-   * state transitions, and modular subsystem updates/renders.
+   * Game coordinates the requestAnimationFrame loop, aspect-preserving
+   * Canvas scaling, state transitions, and pure Canvas rendering.
+   * UI updates are delegated outward via an optional onHudUpdate callback.
    */
   class Game {
     /**
      * @param {HTMLCanvasElement} canvas
      * @param {SplitTrack.AudioManager} audio
+     * @param {{onHudUpdate?: (state: object) => void}} [options]
      */
-    constructor(canvas, audio) {
+    constructor(canvas, audio, options = {}) {
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
       this.audio = audio;
+      this.onHudUpdate =
+        typeof options.onHudUpdate === 'function' ? options.onHudUpdate : null;
 
       this.logicalWidth = LOGICAL_WIDTH;
       this.logicalHeight = LOGICAL_HEIGHT;
@@ -33,20 +37,25 @@
       this.player = new SplitTrack.Player(this.track);
       this.obstacles = new SplitTrack.ObstacleManager(this.track);
       this.collision = new SplitTrack.CollisionSystem();
-      this.hud = new SplitTrack.HUD();
 
       this.score = 0;
+      this.elapsedTime = 0;
+      this.energy = 100;
+      this.shields = 3;
+      this.maxShields = 3;
       this.scrollSpeed = this.currentLevel.baseSpeed;
+
       this._rafId = null;
       this._lastTimestamp = 0;
 
       this._loop = this._loop.bind(this);
       this.resize();
+      this._emitHudUpdate();
     }
 
     /**
-     * Adjusts the canvas backing store for sharp HiDPI rendering
-     * while preserving the logical 960x600 coordinate space.
+     * Adjusts the Canvas backing store for crisp HiDPI rendering
+     * without stretching logical coordinates.
      */
     resize() {
       const container = this.canvas.parentElement;
@@ -69,7 +78,7 @@
     }
 
     /**
-     * Starts the render/update loop.
+     * Starts the requestAnimationFrame rendering loop.
      */
     startLoop() {
       if (this._rafId !== null) {
@@ -84,26 +93,29 @@
      */
     enterTitle() {
       this.mode = 'TITLE';
-      this.scrollSpeed = this.currentLevel.baseSpeed * 0.6;
+      this.elapsedTime = 0;
+      this.scrollSpeed = this.currentLevel.baseSpeed * 0.65;
       this.player.reset();
       this.obstacles.reset();
+      this._emitHudUpdate();
     }
 
     /**
-     * Transitions from title screen into the active foundation preview state.
+     * Transitions from title screen into the active racing viewport.
      */
     enterReadyState() {
       this.mode = 'READY';
+      this.elapsedTime = 0;
       this.scrollSpeed = this.currentLevel.baseSpeed;
       this.player.reset();
       this.obstacles.reset();
       this.audio.playCue('confirm');
+      this._emitHudUpdate();
     }
 
     _loop(timestamp) {
       const rawDt = (timestamp - this._lastTimestamp) / 1000;
       this._lastTimestamp = timestamp;
-      // Clamp delta time to prevent jumps when switching tabs
       const dt = Math.min(Math.max(rawDt, 0), 0.05);
 
       this.update(dt);
@@ -118,37 +130,66 @@
       this.obstacles.update(dt, this.scrollSpeed);
 
       if (this.mode === 'READY') {
+        this.elapsedTime += dt;
         this.collision.checkPlayerObstacles(this.player, this.obstacles);
       }
 
-      this.hud.update({
-        score: this.score,
-        speed: this.scrollSpeed,
-        levelName: this.currentLevel.name,
-      });
+      this._emitHudUpdate();
     }
 
+    /**
+     * Renders the racing environment using uniform scaling so game objects
+     * never stretch regardless of screen aspect ratio.
+     */
     render() {
       if (!this.ctx) {
         return;
       }
 
-      const scaleX = this.canvas.width / this.logicalWidth;
-      const scaleY = this.canvas.height / this.logicalHeight;
+      const ctx = this.ctx;
+      const canvasW = this.canvas.width;
+      const canvasH = this.canvas.height;
 
-      this.ctx.save();
-      this.ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#070b15';
+      ctx.fillRect(0, 0, canvasW, canvasH);
 
-      this.track.render(this.ctx);
-      this.obstacles.render(this.ctx);
-      this.player.render(this.ctx);
-      this.hud.render(this.ctx, {
+      const scale = Math.min(
+        canvasW / this.logicalWidth,
+        canvasH / this.logicalHeight
+      );
+      const drawW = this.logicalWidth * scale;
+      const drawH = this.logicalHeight * scale;
+      const offsetX = (canvasW - drawW) * 0.5;
+      const offsetY = (canvasH - drawH) * 0.5;
+
+      ctx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
+      ctx.beginPath();
+      ctx.rect(0, 0, this.logicalWidth, this.logicalHeight);
+      ctx.clip();
+
+      this.track.render(ctx);
+      this.obstacles.render(ctx);
+      this.player.render(ctx);
+
+      ctx.restore();
+    }
+
+    _emitHudUpdate() {
+      if (!this.onHudUpdate) {
+        return;
+      }
+      this.onHudUpdate({
+        score: this.score,
+        elapsedTime: this.elapsedTime,
+        levelNumber: this.levelIndex + 1,
+        levelName: this.currentLevel.name,
+        energy: this.energy,
+        shields: this.shields,
+        maxShields: this.maxShields,
         mode: this.mode,
-        width: this.logicalWidth,
-        height: this.logicalHeight,
       });
-
-      this.ctx.restore();
     }
   }
 

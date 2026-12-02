@@ -12,6 +12,7 @@
 
   function bootstrap() {
     const canvas = document.getElementById('game-canvas');
+    const canvasViewport = document.getElementById('canvas-viewport');
     const loadingScreen = document.getElementById('loading-screen');
     const loadingBar = document.getElementById('loading-bar');
     const loadingStatus = document.getElementById('loading-status');
@@ -24,8 +25,20 @@
       return;
     }
 
+    const hud = new SplitTrack.HUD({
+      score: document.getElementById('hud-score'),
+      timer: document.getElementById('hud-timer'),
+      level: document.getElementById('hud-level'),
+      energyBar: document.getElementById('hud-energy-bar'),
+      energyValue: document.getElementById('hud-energy-value'),
+      shields: document.getElementById('hud-shields'),
+      statusPill: document.getElementById('status-pill'),
+    });
+
     const audio = new SplitTrack.AudioManager();
-    const game = new SplitTrack.Game(canvas, audio);
+    const game = new SplitTrack.Game(canvas, audio, {
+      onHudUpdate: (state) => hud.update(state),
+    });
     game.startLoop();
 
     const syncMuteButton = () => {
@@ -36,7 +49,7 @@
       muteBtn.setAttribute('aria-pressed', String(audio.muted));
     };
 
-    const startPreview = () => {
+    const startRacingView = () => {
       if (game.mode !== 'TITLE') {
         return;
       }
@@ -47,7 +60,7 @@
     };
 
     if (startBtn) {
-      startBtn.addEventListener('click', startPreview);
+      startBtn.addEventListener('click', startRacingView);
     }
 
     if (muteBtn) {
@@ -60,6 +73,13 @@
       });
     }
 
+    if (typeof global.ResizeObserver === 'function' && canvasViewport) {
+      const observer = new global.ResizeObserver(() => {
+        game.resize();
+      });
+      observer.observe(canvasViewport);
+    }
+
     global.addEventListener('resize', () => {
       game.resize();
     });
@@ -67,7 +87,7 @@
     global.addEventListener('keydown', (event) => {
       if (event.code === 'Space' && game.mode === 'TITLE') {
         event.preventDefault();
-        startPreview();
+        startRacingView();
       } else if (event.code === 'KeyM') {
         audio.toggleMute();
         if (!audio.muted) {
