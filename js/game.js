@@ -143,14 +143,20 @@
 
       this.player = new SplitTrack.Player(this.track);
       this.obstacles = new SplitTrack.ObstacleManager(this.track);
+      this.obstacles.setLevel(this.currentLevel);
       this.collision = new SplitTrack.CollisionSystem();
 
       this.score = 0;
       this.elapsedTime = 0;
       this.energy = 100;
-      this.shields = 3;
-      this.maxShields = 3;
+      this.shields = this.player.health;
+      this.maxShields = this.player.maxHealth;
       this.scrollSpeed = this.currentLevel.baseSpeed * 0.45;
+      this.boostPickupTimer = 0;
+      this.shakeTimer = 0;
+      this.shakeIntensity = 0;
+      this.particles = [];
+      this.popups = [];
 
       // Single-loop guard state
       this._rafId = null;
@@ -197,6 +203,7 @@
       this.levelIndex = safeIndex;
       this.currentLevel = SplitTrack.LevelRegistry.getByIndex(safeIndex);
       this.track.setLevel(this.currentLevel);
+      this.obstacles.setLevel(this.currentLevel);
       this._emitHudUpdate();
     }
 
@@ -296,10 +303,15 @@
           this.elapsedTime = 0;
           this.score = 0;
           this.energy = 100;
-          this.shields = this.maxShields;
+          this.boostPickupTimer = 0;
+          this.shakeTimer = 0;
+          this.particles.length = 0;
+          this.popups.length = 0;
           this.track.reset();
           this.player.reset();
           this.obstacles.reset();
+          this.collision.reset();
+          this.shields = this.player.health;
           break;
 
         case GameState.LEVEL_SELECT:
@@ -310,11 +322,16 @@
           this.elapsedTime = 0;
           this.score = 0;
           this.energy = 100;
-          this.shields = this.maxShields;
+          this.boostPickupTimer = 0;
+          this.shakeTimer = 0;
+          this.particles.length = 0;
+          this.popups.length = 0;
           this.scrollSpeed = this.currentLevel.baseSpeed * 0.35;
           this.track.reset();
           this.player.reset();
           this.obstacles.reset();
+          this.collision.reset();
+          this.shields = this.player.health;
           this.audio.playCue('toggle');
           break;
 
@@ -380,10 +397,18 @@
       }
 
       const isPlaying = state === GameState.PLAYING;
-      const isBoosting = isPlaying && this.player.input.boost && this.energy > 0;
+      const manualBoost = isPlaying && this.player.input.boost && this.energy > 0;
+      const pickupBoost = isPlaying && this.boostPickupTimer > 0;
+      const isBoosting = manualBoost || pickupBoost;
 
       if (isPlaying) {
         this.elapsedTime += dt;
+        this.score += dt * 25;
+        this.collision.update(dt);
+
+        if (this.boostPickupTimer > 0) {
+          this.boostPickupTimer = Math.max(0, this.boostPickupTimer - dt);
+        }
 
         // Smooth acceleration & boost speed ramp
         const targetSpeed =
@@ -391,7 +416,7 @@
         this.scrollSpeed +=
           (targetSpeed - this.scrollSpeed) * Math.min(1, dt * 4.5);
 
-        if (isBoosting) {
+        if (manualBoost && !pickupBoost) {
           this.energy = Math.max(0, this.energy - 28 * dt);
         } else {
           this.energy = Math.min(100, this.energy + 12 * dt);
@@ -408,13 +433,166 @@
         allowControl: isPlaying,
         speedRatio,
       });
-      this.obstacles.update(dt, this.scrollSpeed);
+      this.obstacles.update(dt, this.scrollSpeed, {
+        spawnActive: isPlaying,
+      });
+      this._updateEffects(dt);
 
       if (isPlaying) {
-        this.collision.checkPlayerObstacles(this.player, this.obstacles);
+        this._resolvePickups();
+        this._resolveCollisions();
       }
 
       this._emitHudUpdate();
+    }
+
+    _resolvePickups() {
+      const pickups = this.collision.checkPlayerPickups(
+        this.player,
+        this.obstacles
+      );
+      for (let i = 0; i < pickups.length; i += 1) {
+        const p = pickups[i];
+        this.score += p.scoreBonus || 0;
+
+        if (p.kind === 'boost') {
+          this.energy = Math.min(100, this.energy + (p.energyBonus || 40));
+          this.boostPickupTimer = Math.max(
+            this.boostPickupTimer,
+            p.boostDuration || 1.8
+          );
+          this._emitParticles(p.x, p.y, '#00e5ff', 18);
+          this._spawnPopup(p.x, p.y - 12, 'BOOST!', '#00e5ff');
+          this.audio.playCue('boost');
+        } else if (p.kind === 'repair') {
+          const healed = this.player.heal(p.healAmount || 1);
+          this.shields = this.player.health;
+          this._emitParticles(p.x, p.y, '#22c55e', 18);
+          this._spawnPopup(
+            p.x,
+            p.y - 12,
+            healed > 0 ? 'REPAIR +1' : 'SHIELD MAX',
+            '#22c55e'
+          );
+          this.audio.playCue('repair');
+        } else {
+          this._emitParticles(p.x, p.y, '#fbbf24', 14);
+          this._spawnPopup(p.x, p.y - 10, `+${p.scoreBonus || 150}`, '#fbbf24');
+          this.audio.playCue('coin');
+        }
+      }
+    }
+
+    _resolveCollisions() {
+      const events = this.collision.detectCollisions(
+        this.player,
+        this.obstacles,
+        this.track
+      );
+      if (events.length === 0) {
+        return;
+      }
+
+      for (let i = 0; i < events.length; i += 1) {
+        const evt = events[i];
+        const dmg = this.player.applyDamage(evt.damage || 1);
+        this.shields = this.player.health;
+
+        if (dmg.damaged) {
+          this.shakeTimer = 0.28;
+          this.shakeIntensity = 9;
+          this.scrollSpeed = Math.max(
+            this.currentLevel.baseSpeed * 0.45,
+            this.scrollSpeed * 0.72
+          );
+          this._emitParticles(evt.x, evt.y, '#ff4d6d', 20);
+          this._spawnPopup(evt.x, evt.y - 16, '-1 SHIELD', '#ff4d6d');
+          this.audio.playCue('impact');
+
+          if (dmg.defeated) {
+            this.transitionTo(GameState.GAME_OVER);
+            break;
+          }
+        }
+      }
+    }
+
+    _emitParticles(x, y, color, count = 14) {
+      for (let i = 0; i < count; i += 1) {
+        const angle = (Math.PI * 2 * i) / count + (i % 3) * 0.2;
+        const speed = 75 + (i % 5) * 34;
+        const life = 0.35 + (i % 4) * 0.08;
+        this.particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          radius: 2.5 + (i % 3),
+          life,
+          maxLife: life,
+          color,
+        });
+      }
+    }
+
+    _spawnPopup(x, y, text, color) {
+      this.popups.push({
+        x,
+        y,
+        text,
+        color,
+        life: 0.75,
+        maxLife: 0.75,
+      });
+    }
+
+    _updateEffects(dt) {
+      if (this.shakeTimer > 0) {
+        this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      }
+
+      for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+        const pt = this.particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= Math.exp(-4 * dt);
+        pt.vy *= Math.exp(-4 * dt);
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          this.particles.splice(i, 1);
+        }
+      }
+
+      for (let i = this.popups.length - 1; i >= 0; i -= 1) {
+        const pop = this.popups[i];
+        pop.y -= 42 * dt;
+        pop.life -= dt;
+        if (pop.life <= 0) {
+          this.popups.splice(i, 1);
+        }
+      }
+    }
+
+    _renderEffects(ctx) {
+      ctx.save();
+      for (let i = 0; i < this.particles.length; i += 1) {
+        const pt = this.particles[i];
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.textAlign = 'center';
+      ctx.font = '800 13px Consolas, ui-monospace, monospace';
+      for (let i = 0; i < this.popups.length; i += 1) {
+        const pop = this.popups[i];
+        ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
+        ctx.fillStyle = pop.color;
+        ctx.fillText(pop.text, pop.x, pop.y);
+      }
+      ctx.restore();
     }
 
     /**
@@ -449,6 +627,13 @@
       ctx.rect(0, 0, this.logicalWidth, this.logicalHeight);
       ctx.clip();
 
+      if (this.shakeTimer > 0) {
+        const mag = this.shakeIntensity * (this.shakeTimer / 0.28);
+        const sx = (Math.sin(this.elapsedTime * 95) || 0) * mag;
+        const sy = (Math.cos(this.elapsedTime * 110) || 0) * mag * 0.6;
+        ctx.translate(sx, sy);
+      }
+
       this.track.render(ctx, {
         selectedRoute: this.player.selectedRoute,
         routeLocked: this.player.routeLocked,
@@ -456,6 +641,7 @@
       });
       this.obstacles.render(ctx);
       this.player.draw(ctx);
+      this._renderEffects(ctx);
 
       ctx.restore();
     }

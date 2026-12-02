@@ -39,6 +39,15 @@
       this.accelerationLevel = 0;
       this._animClock = 0;
 
+      // Health, damage & temporary invulnerability system
+      this.maxHealth = 3;
+      this.health = this.maxHealth;
+      this.invulnerabilityDuration = 1.4;
+      this.invulnerableTimer = 0;
+      this.damageFlashTimer = 0;
+      this.shieldPulseTimer = 0;
+      this._pendingBoundaryImpact = null;
+
       this.input = {
         left: false,
         right: false,
@@ -74,7 +83,70 @@
       this.vx = 0;
       this.tiltAngle = 0;
       this.accelerationLevel = 0;
+      this.health = this.maxHealth;
+      this.invulnerableTimer = 0;
+      this.damageFlashTimer = 0;
+      this.shieldPulseTimer = 0;
+      this._pendingBoundaryImpact = null;
       this.clearInputs();
+    }
+
+    /**
+     * Returns whether temporary post-damage invulnerability is active.
+     * @returns {boolean}
+     */
+    isInvulnerable() {
+      return this.invulnerableTimer > 0;
+    }
+
+    /**
+     * Applies damage unless currently invulnerable or already defeated.
+     * @param {number} [amount=1]
+     * @returns {{damaged: boolean, health: number, defeated: boolean}}
+     */
+    applyDamage(amount = 1) {
+      if (this.isInvulnerable() || this.health <= 0 || amount <= 0) {
+        return {
+          damaged: false,
+          health: this.health,
+          defeated: this.health <= 0,
+        };
+      }
+
+      this.health = Math.max(0, this.health - amount);
+      this.invulnerableTimer = this.invulnerabilityDuration;
+      this.damageFlashTimer = 0.35;
+
+      return {
+        damaged: true,
+        health: this.health,
+        defeated: this.health <= 0,
+      };
+    }
+
+    /**
+     * Restores player health up to maxHealth and triggers a pickup pulse.
+     * @param {number} [amount=1]
+     * @returns {number} Actual health restored
+     */
+    heal(amount = 1) {
+      if (amount <= 0 || this.health <= 0) {
+        return 0;
+      }
+      const prev = this.health;
+      this.health = Math.min(this.maxHealth, this.health + amount);
+      this.shieldPulseTimer = 0.45;
+      return this.health - prev;
+    }
+
+    /**
+     * Returns and clears any curb impact flagged during the latest update step.
+     * @returns {{hit: boolean, side: 'left'|'right'}|null}
+     */
+    consumeBoundaryImpact() {
+      const impact = this._pendingBoundaryImpact;
+      this._pendingBoundaryImpact = null;
+      return impact;
     }
 
     /**
@@ -152,6 +224,16 @@
       if (this.blockedSwitchTimer > 0) {
         this.blockedSwitchTimer = Math.max(0, this.blockedSwitchTimer - dt);
       }
+      if (this.invulnerableTimer > 0) {
+        this.invulnerableTimer = Math.max(0, this.invulnerableTimer - dt);
+      }
+      if (this.damageFlashTimer > 0) {
+        this.damageFlashTimer = Math.max(0, this.damageFlashTimer - dt);
+      }
+      if (this.shieldPulseTimer > 0) {
+        this.shieldPulseTimer = Math.max(0, this.shieldPulseTimer - dt);
+      }
+      this._pendingBoundaryImpact = null;
 
       const allowControl = options.allowControl !== false;
       const carCenterY = this.y + this.height * 0.5;
@@ -275,11 +357,17 @@
       );
       const maxCarX = bounds.maxX - this.width;
       if (this.x < bounds.minX) {
+        if (allowControl && steerDir < 0 && this.vx <= -180) {
+          this._pendingBoundaryImpact = { hit: true, side: 'left' };
+        }
         this.x = bounds.minX;
         if (this.vx < 0) {
           this.vx = 0;
         }
       } else if (this.x > maxCarX) {
+        if (allowControl && steerDir > 0 && this.vx >= 180) {
+          this._pendingBoundaryImpact = { hit: true, side: 'right' };
+        }
         this.x = maxCarX;
         if (this.vx > 0) {
           this.vx = 0;
@@ -316,7 +404,7 @@
     }
 
     /**
-     * Returns an AABB bounding box for collision checks.
+     * Returns an AABB bounding box for general layout checks.
      */
     getBounds() {
       return {
@@ -324,6 +412,19 @@
         y: this.y,
         width: this.width,
         height: this.height,
+      };
+    }
+
+    /**
+     * Returns a slightly inset sprite hitbox for accurate, fair collisions.
+     */
+    getHitbox() {
+      return {
+        type: 'rect',
+        x: this.x + 4,
+        y: this.y + 5,
+        width: this.width - 8,
+        height: this.height - 10,
       };
     }
 
@@ -348,6 +449,23 @@
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(this.tiltAngle);
+
+      // Blink subtly during temporary post-damage invulnerability
+      if (this.invulnerableTimer > 0 && Math.floor(this.invulnerableTimer * 16) % 2 === 0) {
+        ctx.globalAlpha = 0.45;
+      }
+
+      // Protective shield ring during invulnerability or repair pulse
+      if (this.invulnerableTimer > 0 || this.shieldPulseTimer > 0) {
+        const shieldColor =
+          this.shieldPulseTimer > 0
+            ? 'rgba(34, 197, 94, 0.72)'
+            : 'rgba(0, 229, 255, 0.6)';
+        ctx.strokeStyle = shieldColor;
+        ctx.lineWidth = 2.5;
+        this._roundRect(ctx, -halfW - 7, -halfH - 7, w + 14, h + 14, 14);
+        ctx.stroke();
+      }
 
       // Brief warning halo if an invalid switch was blocked while locked
       if (this.blockedSwitchTimer > 0) {
@@ -498,6 +616,13 @@
       ctx.fillStyle = '#ff4d6d';
       ctx.fillRect(-halfW + 7, halfH - 5, 9, 3);
       ctx.fillRect(halfW - 16, halfH - 5, 9, 3);
+
+      // Brief red/coral impact flash overlay on damage
+      if (this.damageFlashTimer > 0) {
+        ctx.fillStyle = `rgba(255, 77, 109, ${Math.min(0.65, this.damageFlashTimer * 2)})`;
+        this._roundRect(ctx, -halfW, -halfH, w, h, 10);
+        ctx.fill();
+      }
 
       ctx.restore();
     }

@@ -3,62 +3,506 @@
 
   const SplitTrack = (global.SplitTrack = global.SplitTrack || {});
 
+  const DEFAULT_OBSTACLE_CONFIG = Object.freeze({
+    spawnSpacing: 330,
+    movingSpeed: 95,
+    movingChance: 0.2,
+    heavyHazardChance: 0.35,
+    rewardDensity: 0.8,
+    difficulty: 1,
+  });
+
+  const ITEM_SPECS = Object.freeze({
+    barrier: {
+      category: 'hazard',
+      shape: 'rect',
+      width: 68,
+      height: 20,
+      damage: 1,
+      color: '#ff6b35',
+    },
+    cone: {
+      category: 'hazard',
+      shape: 'circle',
+      radius: 13,
+      damage: 1,
+      color: '#fb923c',
+    },
+    roadblock: {
+      category: 'hazard',
+      shape: 'rect',
+      width: 92,
+      height: 26,
+      damage: 1,
+      color: '#ef4444',
+    },
+    moving: {
+      category: 'hazard',
+      shape: 'rect',
+      width: 38,
+      height: 60,
+      damage: 1,
+      color: '#f43f5e',
+    },
+    coin: {
+      category: 'pickup',
+      shape: 'circle',
+      radius: 13,
+      scoreBonus: 150,
+      color: '#fbbf24',
+    },
+    boost: {
+      category: 'pickup',
+      shape: 'circle',
+      radius: 15,
+      scoreBonus: 100,
+      energyBonus: 40,
+      boostDuration: 1.8,
+      color: '#00e5ff',
+    },
+    repair: {
+      category: 'pickup',
+      shape: 'circle',
+      radius: 15,
+      scoreBonus: 100,
+      healAmount: 1,
+      color: '#22c55e',
+    },
+  });
+
   /**
-   * ObstacleManager provides the structural foundation for tracking,
-   * updating, exposing normalized rect/circle hitboxes, and rendering obstacles.
+   * ObstacleManager spawns, aligns, updates, and renders both road hazards
+   * (barriers, cones, roadblocks, moving obstacles) and collectible rewards
+   * (coins, boost pickups, repair pickups) locked to their respective tracks.
    */
   class ObstacleManager {
     constructor(track) {
       this.track = track;
       this.items = [];
-      this.spawnTimer = 0;
       this._nextId = 1;
+      this._nextSpawnS = 540;
+      this._waveIndex = 0;
+      this._animClock = 0;
+      this._rngState = 1337;
+      this.config = { ...DEFAULT_OBSTACLE_CONFIG };
     }
 
     /**
-     * Clears active obstacles and resets spawn timing.
+     * Applies per-level obstacle difficulty and resets wave state.
+     * @param {object} levelConfig
+     */
+    setLevel(levelConfig) {
+      const cfg =
+        (levelConfig && levelConfig.obstacleConfig) || DEFAULT_OBSTACLE_CONFIG;
+      this.config = {
+        spawnSpacing: Math.max(190, Number(cfg.spawnSpacing) || 330),
+        movingSpeed: Math.max(40, Number(cfg.movingSpeed) || 95),
+        movingChance: Math.max(0, Math.min(0.8, Number(cfg.movingChance) || 0.2)),
+        heavyHazardChance: Math.max(
+          0,
+          Math.min(0.9, Number(cfg.heavyHazardChance) || 0.35)
+        ),
+        rewardDensity: Math.max(0.2, Math.min(1, Number(cfg.rewardDensity) || 0.8)),
+        difficulty: Number(cfg.difficulty) || 1,
+      };
+      this.reset();
+    }
+
+    /**
+     * Clears active obstacles/pickups and resets deterministic wave seeding.
      */
     reset() {
       this.items.length = 0;
-      this.spawnTimer = 0;
+      this._nextSpawnS = Math.max(420, this.track.height + 80);
+      this._waveIndex = 0;
+      this._animClock = 0;
+
+      const levelId = (this.track.level && this.track.level.id) || 'default';
+      let seed = 2166136261;
+      for (let i = 0; i < levelId.length; i += 1) {
+        seed ^= levelId.charCodeAt(i);
+        seed = Math.imul(seed, 16777619);
+      }
+      this._rngState = (seed >>> 0) || 1;
+    }
+
+    _nextRand() {
+      this._rngState = (this._rngState + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(this._rngState ^ (this._rngState >>> 15), 1 | this._rngState);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     }
 
     /**
-     * Adds an obstacle descriptor (supports 'rect' or 'circle' shape).
+     * Adds a single track-aligned or direct-coordinate obstacle/pickup.
      * @param {object} config
      * @returns {object}
      */
     addObstacle(config) {
-      const shape = config.shape === 'circle' ? 'circle' : 'rect';
+      const kind = ITEM_SPECS[config.kind]
+        ? config.kind
+        : config.category === 'pickup'
+          ? 'coin'
+          : 'barrier';
+      const spec = ITEM_SPECS[kind];
+      const shape = config.shape || spec.shape;
+
       const item = {
         id: config.id !== undefined ? config.id : this._nextId++,
+        kind,
+        category: config.category || spec.category,
         shape,
+        branch: config.branch || 'main',
+        worldS:
+          typeof config.worldS === 'number'
+            ? config.worldS
+            : this.track.screenYToWorldS(config.y || 0),
+        baseLaneOffset: config.laneOffset || 0,
+        laneOffset: config.laneOffset || 0,
+        moveRange: config.moveRange || 0,
+        moveSpeed: config.moveSpeed || 0,
+        phase: config.phase || 0,
         x: config.x || 0,
         y: config.y || 0,
-        width: config.width || 40,
-        height: config.height || 40,
-        radius: config.radius || 20,
-        damage: config.damage || 1,
-        color: config.color || '#ff4d6d',
+        width: config.width || spec.width || (spec.radius ? spec.radius * 2 : 40),
+        height:
+          config.height || spec.height || (spec.radius ? spec.radius * 2 : 40),
+        radius: config.radius || spec.radius || 14,
+        damage: config.damage !== undefined ? config.damage : spec.damage || 0,
+        scoreBonus:
+          config.scoreBonus !== undefined
+            ? config.scoreBonus
+            : spec.scoreBonus || 0,
+        energyBonus:
+          config.energyBonus !== undefined
+            ? config.energyBonus
+            : spec.energyBonus || 0,
+        healAmount:
+          config.healAmount !== undefined
+            ? config.healAmount
+            : spec.healAmount || 0,
+        boostDuration:
+          config.boostDuration !== undefined
+            ? config.boostDuration
+            : spec.boostDuration || 0,
+        color: config.color || spec.color,
         hit: false,
+        collected: false,
+        trackAligned: config.x === undefined && config.y === undefined,
       };
+
+      if (item.trackAligned) {
+        this._syncItemScreenPosition(item);
+      }
+
       this.items.push(item);
       return item;
     }
 
     /**
-     * Updates active obstacle positions and removes offscreen items.
+     * Spawns waves ahead of the viewport, updates moving obstacles, and
+     * keeps every obstacle aligned to its assigned track as the road scrolls.
      * @param {number} dt Delta time in seconds
-     * @param {number} speed Current track speed
+     * @param {number} speed Current road scroll speed
+     * @param {{spawnActive?: boolean}} [options]
      */
-    update(dt, speed) {
+    update(dt, speed, options = {}) {
+      this._animClock += dt;
+
+      if (options.spawnActive) {
+        const spawnHorizon = this.track.distance + this.track.height + 260;
+        while (this._nextSpawnS < spawnHorizon) {
+          this._spawnWaveAt(this._nextSpawnS);
+          this._nextSpawnS += this.config.spawnSpacing;
+          this._waveIndex += 1;
+        }
+      }
+
       for (let i = this.items.length - 1; i >= 0; i -= 1) {
-        const obs = this.items[i];
-        obs.y += speed * dt;
-        const bottom = obs.shape === 'circle' ? obs.y - obs.radius : obs.y;
-        if (bottom > this.track.height + 80) {
+        const item = this.items[i];
+
+        if (item.collected) {
+          this.items.splice(i, 1);
+          continue;
+        }
+
+        if (item.kind === 'moving' && item.moveRange > 0) {
+          item.phase += dt * item.moveSpeed;
+          item.laneOffset =
+            item.baseLaneOffset + Math.sin(item.phase) * item.moveRange;
+        }
+
+        if (item.trackAligned) {
+          this._syncItemScreenPosition(item);
+        } else {
+          item.y += speed * dt;
+        }
+
+        const topEdge =
+          item.shape === 'circle' ? item.y - item.radius : item.y;
+        if (topEdge > this.track.height + 90) {
           this.items.splice(i, 1);
         }
+      }
+    }
+
+    /**
+     * Computes exact screen (x, y) from worldS and branch geometry so items
+     * always remain strictly inside and aligned with their assigned track.
+     */
+    _syncItemScreenPosition(item) {
+      const slice = this.track.getSliceAtWorldS(item.worldS);
+      const screenY = this.track.height - (item.worldS - this.track.distance);
+      const halfSpan =
+        item.shape === 'circle' ? item.radius : item.width * 0.5;
+      const curbPad = this.track.curbWidth + 8;
+
+      let centerX = slice.centerX;
+      let minCenter = slice.leftOuterX + curbPad + halfSpan;
+      let maxCenter = slice.rightOuterX - curbPad - halfSpan;
+
+      if (slice.halfGap > 2) {
+        if (item.branch === 'left') {
+          centerX = slice.leftCenterX;
+          minCenter = slice.leftOuterX + curbPad + halfSpan;
+          maxCenter = slice.leftInnerX - curbPad - halfSpan;
+        } else if (item.branch === 'right') {
+          centerX = slice.rightCenterX;
+          minCenter = slice.rightInnerX + curbPad + halfSpan;
+          maxCenter = slice.rightOuterX - curbPad - halfSpan;
+        }
+      }
+
+      const clampedCenterX = Math.max(
+        minCenter,
+        Math.min(maxCenter, centerX + item.laneOffset)
+      );
+
+      if (item.shape === 'circle') {
+        item.x = clampedCenterX;
+        item.y = screenY;
+      } else {
+        item.x = clampedCenterX - item.width * 0.5;
+        item.y = screenY - item.height * 0.5;
+      }
+    }
+
+    /**
+     * Spawns balanced patterns for either separated split branches or main road.
+     */
+    _spawnWaveAt(worldS) {
+      const slice = this.track.getSliceAtWorldS(worldS);
+
+      // Skip the narrow split-tip transition zone so items never straddle the apex
+      if (slice.halfGap > 0 && slice.halfGap < 18) {
+        return;
+      }
+
+      if (slice.halfGap >= 18) {
+        this._spawnSplitWave(worldS, slice);
+      } else {
+        this._spawnMainWave(worldS, slice);
+      }
+    }
+
+    /**
+     * Spawns asymmetrical patterns & distinct rewards across Left and Right tracks.
+     */
+    _spawnSplitWave(worldS, slice) {
+      const highRewardLeft =
+        (slice.sequenceIndex + this._waveIndex) % 2 === 0;
+      const leftPattern = this._pickBranchPattern(highRewardLeft);
+      const rightPattern = this._pickBranchPattern(!highRewardLeft);
+
+      const leftReward = highRewardLeft
+        ? this._waveIndex % 3 === 0
+          ? 'repair'
+          : 'boost'
+        : 'coin';
+      const rightReward = !highRewardLeft
+        ? this._waveIndex % 3 === 0
+          ? 'repair'
+          : 'boost'
+        : 'coin';
+
+      this._spawnBranchPattern(worldS, 'left', leftPattern, leftReward);
+      this._spawnBranchPattern(worldS + 32, 'right', rightPattern, rightReward);
+    }
+
+    _spawnMainWave(worldS, slice) {
+      // Avoid spawning right on top of an upcoming split apex
+      const distToApex = slice.segment.splitStartS - slice.cycleS;
+      if (slice.segmentType === 'MAIN' && distToApex >= 0 && distToApex < 90) {
+        return;
+      }
+
+      const roll = this._nextRand();
+      const side = roll < 0.5 ? -1 : 1;
+
+      if (roll < this.config.movingChance) {
+        this.addObstacle({
+          kind: 'moving',
+          branch: 'main',
+          worldS,
+          laneOffset: 0,
+          moveRange: 120,
+          moveSpeed: (this.config.movingSpeed / 40) * 1.1,
+          phase: this._nextRand() * Math.PI * 2,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 90,
+          laneOffset: side * 110,
+        });
+      } else if (roll < 0.55) {
+        this.addObstacle({
+          kind: 'barrier',
+          branch: 'main',
+          worldS,
+          laneOffset: side * 95,
+        });
+        this.addObstacle({
+          kind: 'cone',
+          branch: 'main',
+          worldS: worldS + 75,
+          laneOffset: -side * 125,
+        });
+        if (this._nextRand() < this.config.rewardDensity) {
+          this.addObstacle({
+            kind: this._waveIndex % 4 === 0 ? 'boost' : 'coin',
+            branch: 'main',
+            worldS: worldS + 20,
+            laneOffset: -side * 75,
+          });
+        }
+      } else {
+        this.addObstacle({
+          kind: 'cone',
+          branch: 'main',
+          worldS,
+          laneOffset: -95,
+        });
+        this.addObstacle({
+          kind: 'cone',
+          branch: 'main',
+          worldS: worldS + 85,
+          laneOffset: 95,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 40,
+          laneOffset: 0,
+        });
+      }
+    }
+
+    _pickBranchPattern(isHighReward) {
+      const r = this._nextRand();
+      if (r < this.config.movingChance) {
+        return 'moving-sweep';
+      }
+      if (isHighReward && r < this.config.movingChance + this.config.heavyHazardChance) {
+        return 'roadblock-pass';
+      }
+      if (r < 0.62) {
+        return 'barrier-clear';
+      }
+      if (r < 0.86) {
+        return 'cone-slalom';
+      }
+      return 'reward-convoy';
+    }
+
+    _spawnBranchPattern(worldS, branch, pattern, rewardKind) {
+      const side = this._nextRand() < 0.5 ? -1 : 1;
+
+      if (pattern === 'barrier-clear') {
+        this.addObstacle({
+          kind: 'barrier',
+          branch,
+          worldS,
+          laneOffset: side * 46,
+        });
+        if (this._nextRand() < this.config.rewardDensity) {
+          this.addObstacle({
+            kind: rewardKind,
+            branch,
+            worldS: worldS + 10,
+            laneOffset: -side * 48,
+          });
+        }
+      } else if (pattern === 'roadblock-pass') {
+        this.addObstacle({
+          kind: 'roadblock',
+          branch,
+          worldS,
+          laneOffset: side * 36,
+        });
+        this.addObstacle({
+          kind: rewardKind,
+          branch,
+          worldS: worldS + 18,
+          laneOffset: -side * 56,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch,
+          worldS: worldS + 78,
+          laneOffset: -side * 56,
+        });
+      } else if (pattern === 'cone-slalom') {
+        this.addObstacle({
+          kind: 'cone',
+          branch,
+          worldS,
+          laneOffset: side * 52,
+        });
+        this.addObstacle({
+          kind: 'cone',
+          branch,
+          worldS: worldS + 92,
+          laneOffset: -side * 52,
+        });
+        this.addObstacle({
+          kind: rewardKind,
+          branch,
+          worldS: worldS + 46,
+          laneOffset: -side * 42,
+        });
+      } else if (pattern === 'moving-sweep') {
+        this.addObstacle({
+          kind: 'moving',
+          branch,
+          worldS,
+          laneOffset: 0,
+          moveRange: 52,
+          moveSpeed: (this.config.movingSpeed / 40) * 1.15,
+          phase: this._nextRand() * Math.PI * 2,
+        });
+        this.addObstacle({
+          kind: rewardKind,
+          branch,
+          worldS: worldS + 95,
+          laneOffset: side * 45,
+        });
+      } else {
+        // reward-convoy
+        const lane = side * 44;
+        this.addObstacle({ kind: 'coin', branch, worldS, laneOffset: lane });
+        this.addObstacle({
+          kind: rewardKind,
+          branch,
+          worldS: worldS + 64,
+          laneOffset: lane,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch,
+          worldS: worldS + 128,
+          laneOffset: lane,
+        });
       }
     }
 
@@ -68,50 +512,255 @@
      */
     getActiveBounds() {
       return this.items.map((item) => {
+        const base = {
+          id: item.id,
+          ref: item,
+          kind: item.kind,
+          category: item.category,
+          damage: item.damage,
+          scoreBonus: item.scoreBonus,
+          energyBonus: item.energyBonus,
+          healAmount: item.healAmount,
+          boostDuration: item.boostDuration,
+          color: item.color,
+          hit: item.hit,
+        };
+
         if (item.shape === 'circle') {
           return {
-            id: item.id,
-            ref: item,
+            ...base,
             type: 'circle',
             x: item.x,
             y: item.y,
             radius: item.radius,
-            damage: item.damage,
           };
         }
+
         return {
-          id: item.id,
-          ref: item,
+          ...base,
           type: 'rect',
           x: item.x,
           y: item.y,
           width: item.width,
           height: item.height,
-          damage: item.damage,
         };
       });
     }
 
     /**
-     * Renders active obstacles onto the canvas.
+     * Renders all active obstacles and collectible rewards.
      * @param {CanvasRenderingContext2D} ctx
      */
     render(ctx) {
       ctx.save();
       for (let i = 0; i < this.items.length; i += 1) {
-        const obs = this.items[i];
-        ctx.globalAlpha = obs.hit ? 0.35 : 1;
-        ctx.fillStyle = obs.color || '#ff4d6d';
-
-        if (obs.shape === 'circle') {
-          ctx.beginPath();
-          ctx.arc(obs.x, obs.y, obs.radius, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+        const item = this.items[i];
+        if (item.collected) {
+          continue;
         }
+        ctx.save();
+        if (item.hit) {
+          ctx.globalAlpha = 0.35;
+        }
+        this._drawItem(ctx, item);
+        ctx.restore();
       }
       ctx.restore();
+    }
+
+    _drawItem(ctx, item) {
+      switch (item.kind) {
+        case 'barrier':
+          this._drawBarrier(ctx, item);
+          break;
+        case 'cone':
+          this._drawCone(ctx, item);
+          break;
+        case 'roadblock':
+          this._drawRoadblock(ctx, item);
+          break;
+        case 'moving':
+          this._drawMovingObstacle(ctx, item);
+          break;
+        case 'coin':
+          this._drawCoin(ctx, item);
+          break;
+        case 'boost':
+          this._drawBoostPickup(ctx, item);
+          break;
+        case 'repair':
+          this._drawRepairPickup(ctx, item);
+          break;
+        default:
+          ctx.fillStyle = item.color;
+          ctx.fillRect(item.x, item.y, item.width, item.height);
+      }
+    }
+
+    _drawBarrier(ctx, item) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(item.x, item.y, item.width, item.height);
+
+      // Diagonal hazard stripes
+      ctx.fillStyle = '#ff6b35';
+      const stripeW = 10;
+      for (let sx = item.x + 4; sx < item.x + item.width - 6; sx += 18) {
+        ctx.fillRect(sx, item.y + 3, stripeW, item.height - 6);
+      }
+
+      // End beacons
+      ctx.fillStyle = '#ffb703';
+      ctx.fillRect(item.x + 2, item.y + 2, 4, item.height - 4);
+      ctx.fillRect(item.x + item.width - 6, item.y + 2, 4, item.height - 4);
+    }
+
+    _drawCone(ctx, item) {
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, item.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, item.radius - 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, item.radius * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    _drawRoadblock(ctx, item) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(item.x, item.y, item.width, item.height);
+
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(item.x + 1, item.y + 1, item.width - 2, item.height - 2);
+
+      // Pulsing strobe lights
+      const blink = Math.floor(this._animClock * 8) % 2 === 0;
+      ctx.fillStyle = blink ? '#ff4d6d' : '#ffb703';
+      ctx.fillRect(item.x + 10, item.y + 7, 14, 12);
+      ctx.fillRect(item.x + item.width - 24, item.y + 7, 14, 12);
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '800 10px Consolas, ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('BLOCK', item.x + item.width * 0.5, item.y + 17);
+    }
+
+    _drawMovingObstacle(ctx, item) {
+      const cx = item.x + item.width * 0.5;
+      const cy = item.y + item.height * 0.5;
+
+      ctx.shadowColor = 'rgba(244, 63, 94, 0.5)';
+      ctx.shadowBlur = 10;
+
+      ctx.fillStyle = '#f43f5e';
+      this._roundRect(ctx, item.x, item.y, item.width, item.height, 8);
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(item.x + 7, item.y + 16, item.width - 14, 22);
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(item.x + 5, item.y + item.height - 6, 8, 4);
+      ctx.fillRect(item.x + item.width - 13, item.y + item.height - 6, 8, 4);
+
+      ctx.fillStyle = '#ffe4e6';
+      ctx.fillRect(cx - 2, item.y + 4, 4, 8);
+    }
+
+    _drawCoin(ctx, item) {
+      const spin = 0.35 + 0.65 * Math.abs(Math.cos(this._animClock * 5 + item.id));
+      ctx.translate(item.x, item.y);
+      ctx.scale(spin, 1);
+
+      ctx.shadowColor = 'rgba(251, 191, 36, 0.65)';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(0, 0, item.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, item.radius - 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    _drawBoostPickup(ctx, item) {
+      const pulse = 1 + 0.1 * Math.sin(this._animClock * 8 + item.id);
+      ctx.translate(item.x, item.y);
+      ctx.scale(pulse, pulse);
+
+      ctx.shadowColor = 'rgba(0, 229, 255, 0.75)';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = 'rgba(0, 229, 255, 0.25)';
+      ctx.beginPath();
+      ctx.arc(0, 0, item.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#00e5ff';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Lightning / forward bolt
+      ctx.fillStyle = '#ffb703';
+      ctx.beginPath();
+      ctx.moveTo(2, -9);
+      ctx.lineTo(-6, 1);
+      ctx.lineTo(0, 1);
+      ctx.lineTo(-2, 9);
+      ctx.lineTo(6, -1);
+      ctx.lineTo(0, -1);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    _drawRepairPickup(ctx, item) {
+      const pulse = 1 + 0.08 * Math.sin(this._animClock * 7 + item.id);
+      ctx.translate(item.x, item.y);
+      ctx.scale(pulse, pulse);
+
+      ctx.shadowColor = 'rgba(34, 197, 94, 0.75)';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.24)';
+      ctx.beginPath();
+      ctx.arc(0, 0, item.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Repair plus cross
+      ctx.fillStyle = '#dcfce7';
+      ctx.fillRect(-3, -8, 6, 16);
+      ctx.fillRect(-8, -3, 16, 6);
+    }
+
+    _roundRect(ctx, x, y, width, height, radius) {
+      const r = Math.min(radius, width * 0.5, height * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + width - r, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+      ctx.lineTo(x + r, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
     }
   }
 

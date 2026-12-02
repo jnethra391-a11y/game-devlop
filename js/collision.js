@@ -142,6 +142,9 @@
 
       for (let i = 0; i < obstacles.length; i += 1) {
         const obs = obstacles[i];
+        if (obs.category === 'pickup') {
+          continue;
+        }
         const obsId = obs.id !== undefined ? obs.id : obs.ref || i;
 
         if (obs.hit || this._hitObstacleIds.has(obsId)) {
@@ -170,6 +173,64 @@
       }
 
       return { hit: false, obstacle: null, x: 0, y: 0, damage: 0 };
+    }
+
+    /**
+     * Checks player hitbox against collectible pickup rewards, preventing duplicate collection.
+     * @param {SplitTrack.Player} player
+     * @param {SplitTrack.ObstacleManager} obstacleManager
+     * @returns {Array<object>}
+     */
+    checkPlayerPickups(player, obstacleManager) {
+      if (!player || !obstacleManager) {
+        return [];
+      }
+
+      const playerShape =
+        typeof player.getHitbox === 'function'
+          ? player.getHitbox()
+          : player.getBounds();
+      const items = obstacleManager.getActiveBounds();
+      const collected = [];
+
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        if (item.category !== 'pickup') {
+          continue;
+        }
+        const itemId = item.id !== undefined ? item.id : item.ref || i;
+        if (
+          item.hit ||
+          (item.ref && item.ref.collected) ||
+          this._hitObstacleIds.has(itemId)
+        ) {
+          continue;
+        }
+
+        if (this.shapesOverlap(playerShape, item)) {
+          this._hitObstacleIds.add(itemId);
+          if (item.ref) {
+            item.ref.hit = true;
+            item.ref.collected = true;
+          }
+          const cx = item.type === 'circle' ? item.x : item.x + item.width * 0.5;
+          const cy = item.type === 'circle' ? item.y : item.y + item.height * 0.5;
+          collected.push({
+            id: itemId,
+            kind: item.kind,
+            x: cx,
+            y: cy,
+            scoreBonus: item.scoreBonus || 0,
+            energyBonus: item.energyBonus || 0,
+            healAmount: item.healAmount || 0,
+            boostDuration: item.boostDuration || 0,
+            color: item.color || '#ffb703',
+            ref: item.ref,
+          });
+        }
+      }
+
+      return collected;
     }
 
     /**

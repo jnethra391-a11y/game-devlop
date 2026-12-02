@@ -5,7 +5,7 @@
 
   /**
    * AudioManager handles Web Audio initialization, sound registry,
-   * and mute/volume controls without requiring external audio assets at startup.
+   * mute/volume controls, and lightweight synthesized arcade SFX cues.
    */
   class AudioManager {
     constructor() {
@@ -63,9 +63,8 @@
     }
 
     /**
-     * Plays a lightweight synthesized UI cue once audio has been unlocked
-     * by a user gesture.
-     * @param {'confirm'|'toggle'} type
+     * Plays a synthesized arcade cue once audio has been unlocked by user gesture.
+     * @param {'confirm'|'toggle'|'impact'|'coin'|'boost'|'repair'} type
      */
     playCue(type = 'confirm') {
       if (this.muted || !this.context || !this.masterGain) {
@@ -79,21 +78,54 @@
       const osc = this.context.createOscillator();
       const gain = this.context.createGain();
 
-      osc.type = type === 'confirm' ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(type === 'confirm' ? 520 : 380, now);
-      osc.frequency.exponentialRampToValueAtTime(
-        type === 'confirm' ? 780 : 460,
-        now + 0.08
-      );
+      let startFreq = 520;
+      let endFreq = 780;
+      let duration = 0.12;
+      let wave = 'triangle';
+      let peakGain = 0.14;
 
-      gain.gain.setValueAtTime(0.14, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      if (type === 'toggle') {
+        wave = 'sine';
+        startFreq = 380;
+        endFreq = 460;
+      } else if (type === 'impact') {
+        wave = 'sawtooth';
+        startFreq = 165;
+        endFreq = 52;
+        duration = 0.2;
+        peakGain = 0.2;
+      } else if (type === 'coin') {
+        wave = 'sine';
+        startFreq = 740;
+        endFreq = 1180;
+        duration = 0.11;
+        peakGain = 0.12;
+      } else if (type === 'boost') {
+        wave = 'triangle';
+        startFreq = 420;
+        endFreq = 980;
+        duration = 0.18;
+        peakGain = 0.15;
+      } else if (type === 'repair') {
+        wave = 'sine';
+        startFreq = 520;
+        endFreq = 840;
+        duration = 0.16;
+        peakGain = 0.14;
+      }
+
+      osc.type = wave;
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration * 0.75);
+
+      gain.gain.setValueAtTime(peakGain, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
       osc.connect(gain);
       gain.connect(this.masterGain);
 
       osc.start(now);
-      osc.stop(now + 0.13);
+      osc.stop(now + duration + 0.01);
     }
   }
 

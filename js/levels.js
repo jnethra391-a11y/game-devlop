@@ -19,6 +19,14 @@
       dividerColor: '#334155',
       accentColor: '#00e5ff',
       warningColor: '#ff4d6d',
+      obstacleConfig: {
+        spawnSpacing: 330,
+        movingSpeed: 95,
+        movingChance: 0.2,
+        heavyHazardChance: 0.35,
+        rewardDensity: 0.8,
+        difficulty: 1,
+      },
       trackConfig: {
         branchWidth: 200,
         sequences: [
@@ -62,6 +70,14 @@
       dividerColor: '#433d5c',
       accentColor: '#ffb703',
       warningColor: '#fb5607',
+      obstacleConfig: {
+        spawnSpacing: 265,
+        movingSpeed: 135,
+        movingChance: 0.36,
+        heavyHazardChance: 0.55,
+        rewardDensity: 0.85,
+        difficulty: 2,
+      },
       trackConfig: {
         branchWidth: 192,
         sequences: [
