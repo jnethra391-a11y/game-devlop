@@ -25,7 +25,7 @@
 <body>
   <main class="app-shell">
     <section id="game-container" class="arcade-cabinet" aria-label="Split Track Racing Game">
-      <!-- Top HUD Area: Score, Timer, Level, Resources, Pause, Audio -->
+      <!-- Top HUD Area: Score, Level, Remaining Time, Distance, Coins, Route, Resources, Health -->
       <header id="hud-bar" class="hud-bar" aria-label="Game Telemetry">
         <div class="hud-group hud-group--metrics">
           <div class="hud-cell">
@@ -34,56 +34,68 @@
           </div>
 
           <div class="hud-cell">
-            <span class="hud-label">TIME</span>
-            <span id="hud-timer" class="hud-value">00:00.0</span>
-          </div>
-
-          <div class="hud-cell">
             <span class="hud-label">LEVEL</span>
             <span id="hud-level" class="hud-value hud-value--amber">LVL 01 // NEON BAY</span>
           </div>
 
+          <div id="hud-timer-cell" class="hud-cell">
+            <span class="hud-label">TIME LEFT</span>
+            <span id="hud-timer" class="hud-value">01:00.0</span>
+          </div>
+
           <div class="hud-cell">
-            <span class="hud-label">ROUTE</span>
-            <span id="hud-route" class="hud-value hud-value--cyan">LEFT · OPEN</span>
+            <span class="hud-label">DISTANCE</span>
+            <span id="hud-distance" class="hud-value">0000 / 2000 M</span>
+          </div>
+
+          <div class="hud-cell">
+            <span class="hud-label">COINS</span>
+            <span id="hud-coins" class="hud-value hud-value--amber">000</span>
           </div>
         </div>
 
         <div class="hud-group hud-group--resources">
-          <div class="hud-cell hud-cell--resource">
+          <div class="hud-cell">
+            <span class="hud-label">ROUTE</span>
+            <span id="hud-route" class="hud-value hud-value--cyan">◀ LEFT · OPEN</span>
+          </div>
+
+          <div id="hud-energy-cell" class="hud-cell hud-cell--resource">
             <div class="hud-resource-head">
               <span class="hud-label">BOOST</span>
-              <span id="hud-energy-value" class="hud-mini-value">100%</span>
+              <span id="hud-energy-value" class="hud-mini-value">100 / 100</span>
             </div>
             <div class="resource-track" aria-hidden="true">
               <div id="hud-energy-bar" class="resource-fill" style="width: 100%;"></div>
             </div>
           </div>
 
-          <div class="hud-cell hud-cell--shields">
-            <span class="hud-label">SHIELD</span>
-            <span id="hud-shields" class="hud-value hud-value--coral" aria-label="Shields remaining">3 / 3</span>
+          <div id="hud-health-cell" class="hud-cell hud-cell--shields">
+            <span class="hud-label">HEALTH</span>
+            <span id="hud-shields" class="hud-value hud-value--green" aria-label="Player health remaining">3 / 3</span>
           </div>
 
-          <button
-            id="pause-btn"
-            class="icon-btn is-hidden"
-            type="button"
-            aria-pressed="false"
-            title="Pause / Resume (P)"
-          >
-            PAUSE
-          </button>
+          <div class="hud-actions">
+            <button
+              id="pause-btn"
+              class="icon-btn is-hidden"
+              type="button"
+              aria-pressed="false"
+              title="Pause / Resume (P)"
+            >
+              PAUSE
+            </button>
 
-          <button
-            id="mute-toggle"
-            class="icon-btn"
-            type="button"
-            aria-pressed="false"
-            title="Toggle Audio (M)"
-          >
-            AUDIO: ON
-          </button>
+            <button
+              id="mute-toggle"
+              class="icon-btn"
+              type="button"
+              aria-pressed="false"
+              title="Toggle Audio (M)"
+            >
+              AUDIO: ON
+            </button>
+          </div>
         </div>
       </header>
 

@@ -5,6 +5,19 @@
 
   const LOGICAL_WIDTH = 960;
   const LOGICAL_HEIGHT = 600;
+  const PIXELS_TO_METERS = 0.14;
+
+  const DEFAULT_RULES = Object.freeze({
+    timeLimit: 60,
+    targetDistance: 2000,
+    maxEnergy: 100,
+    lowEnergyPercent: 25,
+    lowTimeSeconds: 10,
+    lowHealthThreshold: 1,
+    decisionBonus: 250,
+    collisionPenalty: 100,
+    distanceScorePerMeter: 2,
+  });
 
   /**
    * Canonical game states.
@@ -146,9 +159,14 @@
       this.obstacles.setLevel(this.currentLevel);
       this.collision = new SplitTrack.CollisionSystem();
 
+      this.rules = this._resolveRules(this.currentLevel);
       this.score = 0;
       this.elapsedTime = 0;
-      this.energy = 100;
+      this.remainingTime = this.rules.timeLimit;
+      this.distanceMeters = 0;
+      this.coins = 0;
+      this.maxEnergy = this.rules.maxEnergy;
+      this.energy = this.maxEnergy;
       this.shields = this.player.health;
       this.maxShields = this.player.maxHealth;
       this.scrollSpeed = this.currentLevel.baseSpeed * 0.45;
@@ -157,6 +175,7 @@
       this.shakeIntensity = 0;
       this.particles = [];
       this.popups = [];
+      this._wasRouteLocked = false;
 
       // Single-loop guard state
       this._rafId = null;
@@ -202,9 +221,55 @@
 
       this.levelIndex = safeIndex;
       this.currentLevel = SplitTrack.LevelRegistry.getByIndex(safeIndex);
+      this.rules = this._resolveRules(this.currentLevel);
+      this.maxEnergy = this.rules.maxEnergy;
       this.track.setLevel(this.currentLevel);
       this.obstacles.setLevel(this.currentLevel);
+      this._resetRunStats();
       this._emitHudUpdate();
+    }
+
+    _resolveRules(levelConfig) {
+      const r = (levelConfig && levelConfig.rules) || {};
+      return {
+        timeLimit: Math.max(10, Number(r.timeLimit) || DEFAULT_RULES.timeLimit),
+        targetDistance: Math.max(
+          200,
+          Number(r.targetDistance) || DEFAULT_RULES.targetDistance
+        ),
+        maxEnergy: Math.max(20, Number(r.maxEnergy) || DEFAULT_RULES.maxEnergy),
+        lowEnergyPercent:
+          r.lowEnergyPercent ?? DEFAULT_RULES.lowEnergyPercent,
+        lowTimeSeconds: r.lowTimeSeconds ?? DEFAULT_RULES.lowTimeSeconds,
+        lowHealthThreshold:
+          r.lowHealthThreshold ?? DEFAULT_RULES.lowHealthThreshold,
+        decisionBonus: r.decisionBonus ?? DEFAULT_RULES.decisionBonus,
+        collisionPenalty: r.collisionPenalty ?? DEFAULT_RULES.collisionPenalty,
+        distanceScorePerMeter:
+          r.distanceScorePerMeter ?? DEFAULT_RULES.distanceScorePerMeter,
+      };
+    }
+
+    _resetRunStats() {
+      this.rules = this._resolveRules(this.currentLevel);
+      this.score = 0;
+      this.elapsedTime = 0;
+      this.remainingTime = this.rules.timeLimit;
+      this.distanceMeters = 0;
+      this.coins = 0;
+      this.maxEnergy = this.rules.maxEnergy;
+      this.energy = this.maxEnergy;
+      this.boostPickupTimer = 0;
+      this.shakeTimer = 0;
+      this.particles.length = 0;
+      this.popups.length = 0;
+      this._wasRouteLocked = false;
+      this.track.reset();
+      this.player.reset();
+      this.obstacles.reset();
+      this.collision.reset();
+      this.shields = this.player.health;
+      this.maxShields = this.player.maxHealth;
     }
 
     /**
@@ -299,19 +364,8 @@
     _handleStateChanged(nextState, prevState) {
       switch (nextState) {
         case GameState.MAIN_MENU:
+          this._resetRunStats();
           this.scrollSpeed = this.currentLevel.baseSpeed * 0.55;
-          this.elapsedTime = 0;
-          this.score = 0;
-          this.energy = 100;
-          this.boostPickupTimer = 0;
-          this.shakeTimer = 0;
-          this.particles.length = 0;
-          this.popups.length = 0;
-          this.track.reset();
-          this.player.reset();
-          this.obstacles.reset();
-          this.collision.reset();
-          this.shields = this.player.health;
           break;
 
         case GameState.LEVEL_SELECT:
@@ -319,19 +373,8 @@
           break;
 
         case GameState.READY:
-          this.elapsedTime = 0;
-          this.score = 0;
-          this.energy = 100;
-          this.boostPickupTimer = 0;
-          this.shakeTimer = 0;
-          this.particles.length = 0;
-          this.popups.length = 0;
+          this._resetRunStats();
           this.scrollSpeed = this.currentLevel.baseSpeed * 0.35;
-          this.track.reset();
-          this.player.reset();
-          this.obstacles.reset();
-          this.collision.reset();
-          this.shields = this.player.health;
           this.audio.playCue('toggle');
           break;
 
@@ -403,7 +446,7 @@
 
       if (isPlaying) {
         this.elapsedTime += dt;
-        this.score += dt * 25;
+        this.remainingTime = Math.max(0, this.remainingTime - dt);
         this.collision.update(dt);
 
         if (this.boostPickupTimer > 0) {
@@ -416,10 +459,14 @@
         this.scrollSpeed +=
           (targetSpeed - this.scrollSpeed) * Math.min(1, dt * 4.5);
 
+        const deltaMeters = this.scrollSpeed * dt * PIXELS_TO_METERS;
+        this.distanceMeters += deltaMeters;
+        this.score += deltaMeters * this.rules.distanceScorePerMeter;
+
         if (manualBoost && !pickupBoost) {
           this.energy = Math.max(0, this.energy - 28 * dt);
         } else {
-          this.energy = Math.min(100, this.energy + 12 * dt);
+          this.energy = Math.min(this.maxEnergy, this.energy + 12 * dt);
         }
       }
 
@@ -439,8 +486,28 @@
       this._updateEffects(dt);
 
       if (isPlaying) {
+        // Award bonus score when committing cleanly into a split decision
+        if (!this._wasRouteLocked && this.player.routeLocked) {
+          this.score += this.rules.decisionBonus;
+          this._spawnPopup(
+            this.player.x + this.player.width * 0.5,
+            this.player.y - 24,
+            `+${this.rules.decisionBonus} ROUTE!`,
+            '#00e5ff'
+          );
+        }
+        this._wasRouteLocked = this.player.routeLocked;
+
         this._resolvePickups();
         this._resolveCollisions();
+
+        if (this.stateManager.is(GameState.PLAYING)) {
+          if (this.distanceMeters >= this.rules.targetDistance) {
+            this.transitionTo(GameState.LEVEL_COMPLETE);
+          } else if (this.remainingTime <= 0) {
+            this.transitionTo(GameState.GAME_OVER);
+          }
+        }
       }
 
       this._emitHudUpdate();
@@ -456,7 +523,7 @@
         this.score += p.scoreBonus || 0;
 
         if (p.kind === 'boost') {
-          this.energy = Math.min(100, this.energy + (p.energyBonus || 40));
+          this.energy = Math.min(this.maxEnergy, this.energy + (p.energyBonus || 40));
           this.boostPickupTimer = Math.max(
             this.boostPickupTimer,
             p.boostDuration || 1.8
@@ -476,6 +543,7 @@
           );
           this.audio.playCue('repair');
         } else {
+          this.coins += 1;
           this._emitParticles(p.x, p.y, '#fbbf24', 14);
           this._spawnPopup(p.x, p.y - 10, `+${p.scoreBonus || 150}`, '#fbbf24');
           this.audio.playCue('coin');
@@ -499,6 +567,7 @@
         this.shields = this.player.health;
 
         if (dmg.damaged) {
+          this.score = Math.max(0, this.score - this.rules.collisionPenalty);
           this.shakeTimer = 0.28;
           this.shakeIntensity = 9;
           this.scrollSpeed = Math.max(
@@ -506,7 +575,12 @@
             this.scrollSpeed * 0.72
           );
           this._emitParticles(evt.x, evt.y, '#ff4d6d', 20);
-          this._spawnPopup(evt.x, evt.y - 16, '-1 SHIELD', '#ff4d6d');
+          this._spawnPopup(
+            evt.x,
+            evt.y - 16,
+            `-${this.rules.collisionPenalty} // -1 HP`,
+            '#ff4d6d'
+          );
           this.audio.playCue('impact');
 
           if (dmg.defeated) {
@@ -651,6 +725,10 @@
       return {
         score: this.score,
         elapsedTime: this.elapsedTime,
+        remainingTime: this.remainingTime,
+        distanceMeters: this.distanceMeters,
+        targetDistance: this.rules.targetDistance,
+        coins: this.coins,
         levelNumber: this.levelIndex + 1,
         levelName: this.currentLevel.name,
         selectedRoute: routeStatus.selectedRoute,
@@ -661,6 +739,10 @@
         sequenceCount: routeStatus.sequenceCount,
         sequenceLabel: routeStatus.sequenceLabel,
         energy: this.energy,
+        maxEnergy: this.maxEnergy,
+        lowEnergyPercent: this.rules.lowEnergyPercent,
+        lowTimeSeconds: this.rules.lowTimeSeconds,
+        lowHealthThreshold: this.rules.lowHealthThreshold,
         shields: this.shields,
         maxShields: this.maxShields,
         mode: this.stateManager.getState(),

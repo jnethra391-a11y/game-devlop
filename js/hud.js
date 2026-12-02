@@ -15,19 +15,25 @@
   });
 
   /**
-   * HUD manages all DOM-based telemetry UI updates (score, timer, level,
-   * route selection status, resources, and cabinet status pill).
+   * Data-driven HUD controller updating all 8 real-time racing metrics
+   * (score, level, remaining time, health, resources, route, distance, coins)
+   * and low-resource warnings without level-specific branching.
    */
   class HUD {
     constructor(elements = {}) {
       this.els = {
         score: elements.score || null,
         timer: elements.timer || null,
+        timerCell: elements.timerCell || null,
         level: elements.level || null,
+        distance: elements.distance || null,
+        coins: elements.coins || null,
         route: elements.route || null,
         energyBar: elements.energyBar || null,
         energyValue: elements.energyValue || null,
+        energyCell: elements.energyCell || null,
         shields: elements.shields || null,
+        healthCell: elements.healthCell || null,
         statusPill: elements.statusPill || null,
         routeLeftBtn: elements.routeLeftBtn || null,
         routeRightBtn: elements.routeRightBtn || null,
@@ -37,17 +43,23 @@
       this._cache = {
         score: '',
         timer: '',
+        timerLow: null,
         level: '',
+        distance: '',
+        coins: '',
         route: '',
         routeKey: '',
         energy: '',
+        energyLow: null,
         shields: '',
+        healthLow: null,
         status: '',
       };
     }
 
     /**
-     * Updates HUD DOM elements only when formatted values change.
+     * Updates HUD DOM elements only when formatted values or warning flags change.
+     * @param {object} state Snapshot provided by Game
      */
     update(state) {
       const scoreText = String(Math.max(0, Math.floor(state.score || 0))).padStart(6, '0');
@@ -56,16 +68,43 @@
         this._cache.score = scoreText;
       }
 
-      const timerText = this.formatTime(state.elapsedTime || 0);
+      const levelLabel = this._formatLevel(state.levelNumber, state.levelName);
+      if (this.els.level && this._cache.level !== levelLabel) {
+        this.els.level.textContent = levelLabel;
+        this._cache.level = levelLabel;
+      }
+
+      const remaining = Math.max(0, state.remainingTime ?? state.elapsedTime ?? 0);
+      const timerText = this.formatTime(remaining);
       if (this.els.timer && this._cache.timer !== timerText) {
         this.els.timer.textContent = timerText;
         this._cache.timer = timerText;
       }
 
-      const levelLabel = this._formatLevel(state.levelNumber, state.levelName);
-      if (this.els.level && this._cache.level !== levelLabel) {
-        this.els.level.textContent = levelLabel;
-        this._cache.level = levelLabel;
+      const isPlayingOrPaused =
+        state.mode === 'PLAYING' || state.mode === 'PAUSED';
+      const lowTime =
+        isPlayingOrPaused && remaining <= (state.lowTimeSeconds ?? 10);
+      if (this.els.timerCell && this._cache.timerLow !== lowTime) {
+        this.els.timerCell.classList.toggle('is-low', lowTime);
+        this._cache.timerLow = lowTime;
+      }
+
+      const distMeters = Math.max(0, Math.floor(state.distanceMeters || 0));
+      const targetMeters = Math.max(0, Math.floor(state.targetDistance || 0));
+      const distText =
+        targetMeters > 0
+          ? `${String(distMeters).padStart(4, '0')} / ${targetMeters} M`
+          : `${String(distMeters).padStart(4, '0')} M`;
+      if (this.els.distance && this._cache.distance !== distText) {
+        this.els.distance.textContent = distText;
+        this._cache.distance = distText;
+      }
+
+      const coinsText = String(Math.max(0, Math.floor(state.coins || 0))).padStart(3, '0');
+      if (this.els.coins && this._cache.coins !== coinsText) {
+        this.els.coins.textContent = coinsText;
+        this._cache.coins = coinsText;
       }
 
       const selectedRoute = state.selectedRoute === 'right' ? 'right' : 'left';
@@ -105,22 +144,47 @@
         this._cache.routeKey = routeKey;
       }
 
-      const energyPct = Math.max(0, Math.min(100, Math.round(state.energy ?? 100)));
-      const energyText = `${energyPct}%`;
+      const maxEnergy = Math.max(1, Math.round(state.maxEnergy ?? 100));
+      const energyVal = Math.max(0, Math.min(maxEnergy, Math.round(state.energy ?? maxEnergy)));
+      const energyPct = Math.round((energyVal / maxEnergy) * 100);
+      const energyText = `${energyVal} / ${maxEnergy}`;
+      const energyWidth = `${energyPct}%`;
       if (this._cache.energy !== energyText) {
         if (this.els.energyValue) {
           this.els.energyValue.textContent = energyText;
         }
         if (this.els.energyBar) {
-          this.els.energyBar.style.width = energyText;
+          this.els.energyBar.style.width = energyWidth;
         }
         this._cache.energy = energyText;
       }
 
-      const shieldsText = `${state.shields ?? 3} / ${state.maxShields ?? 3}`;
+      const lowEnergy = energyPct <= (state.lowEnergyPercent ?? 25);
+      if (this._cache.energyLow !== lowEnergy) {
+        if (this.els.energyCell) {
+          this.els.energyCell.classList.toggle('is-low', lowEnergy);
+        }
+        if (this.els.energyBar) {
+          this.els.energyBar.classList.toggle('is-low', lowEnergy);
+        }
+        this._cache.energyLow = lowEnergy;
+      }
+
+      const health = Math.max(0, state.shields ?? 3);
+      const maxHealth = Math.max(1, state.maxShields ?? 3);
+      const shieldsText = `${health} / ${maxHealth}`;
       if (this.els.shields && this._cache.shields !== shieldsText) {
         this.els.shields.textContent = shieldsText;
+        this.els.shields.classList.toggle('hud-value--green', health === maxHealth);
+        this.els.shields.classList.toggle('hud-value--amber', health > 1 && health < maxHealth);
+        this.els.shields.classList.toggle('hud-value--coral', health <= 1);
         this._cache.shields = shieldsText;
+      }
+
+      const lowHealth = health <= (state.lowHealthThreshold ?? 1);
+      if (this.els.healthCell && this._cache.healthLow !== lowHealth) {
+        this.els.healthCell.classList.toggle('is-low', lowHealth);
+        this._cache.healthLow = lowHealth;
       }
 
       const statusText = STATUS_LABELS[state.mode] || state.mode || 'STANDBY';
