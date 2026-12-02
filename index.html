@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPLIT TRACK // Arcade Racing</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23090d16'/%3E%3Cpath d='M20 52 L28 12 H36 L44 52 H36 L32 30 L28 52 Z' fill='%2300e5ff'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Modular game scripts loaded in dependency order (no backend required) -->
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/levels.js"></script>
+  <script defer src="js/track.js"></script>
+  <script defer src="js/player.js"></script>
+  <script defer src="js/obstacles.js"></script>
+  <script defer src="js/collision.js"></script>
+  <script defer src="js/hud.js"></script>
+  <script defer src="js/game.js"></script>
+  <script defer src="js/main.js"></script>
+</head>
+<body>
+  <main class="app-shell">
+    <section id="game-container" class="game-container" aria-label="Split Track Racing Game">
+      <canvas id="game-canvas" width="960" height="600"></canvas>
+
+      <!-- Top-right quick utility bar -->
+      <div class="top-controls">
+        <button
+          id="mute-toggle"
+          class="icon-btn"
+          type="button"
+          aria-pressed="false"
+          title="Toggle Audio"
+        >
+          AUDIO: ON
+        </button>
+      </div>
+
+      <!-- Loading Screen Overlay -->
+      <div id="loading-screen" class="overlay overlay--loading" role="status" aria-live="polite">
+        <div class="overlay-card">
+          <div class="brand-badge">ARCADE EDITION // 2D</div>
+          <h1 class="game-title">
+            SPLIT <span class="accent">TRACK</span>
+          </h1>
+          <p class="game-subtitle">Dual-Lane High-Speed Arcade Racer</p>
+
+          <div class="loading-meter" aria-hidden="true">
+            <div id="loading-bar" class="loading-bar"></div>
+          </div>
+
+          <div class="loading-meta">
+            <span id="loading-status">Initializing systems...</span>
+            <span id="loading-percent">0%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Title / Ready State Overlay -->
+      <div id="title-screen" class="overlay overlay--title is-hidden">
+        <div class="overlay-card overlay-card--title">
+          <div class="brand-badge">SYSTEMS READY</div>
+          <h2 class="game-title game-title--lg">
+            SPLIT <span class="accent">TRACK</span>
+          </h2>
+          <p class="game-subtitle">
+            Choose your line when the asphalt divides.
+          </p>
+
+          <div class="title-actions">
+            <button id="start-btn" class="btn-primary" type="button">
+              PRESS START
+            </button>
+          </div>
+
+          <div class="controls-hint">
+            <span><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> Steer</span>
+            <span><kbd>SPACE</kbd> Start / Boost</span>
+            <span><kbd>M</kbd> Mute</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
