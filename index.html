@@ -164,21 +164,27 @@
           <!-- State: MAIN_MENU -->
           <div id="main-menu-screen" class="overlay overlay--menu is-hidden">
             <div class="overlay-card overlay-card--wide">
-              <div class="brand-badge">MAIN MENU</div>
+              <div class="brand-badge">ARCADE TOUR // MAIN MENU</div>
               <h2 class="game-title game-title--lg">
                 SPLIT <span class="accent">TRACK</span>
               </h2>
               <p class="game-subtitle">
                 Hold your line across the neon split-highway.
               </p>
+              <div id="menu-progress" class="menu-progress-pill">SECTORS UNLOCKED: 1 / 6</div>
 
               <div class="overlay-actions">
                 <button id="play-btn" class="btn-primary" type="button">
-                  PLAY
+                  PLAY GAME
                 </button>
-                <button id="levels-btn" class="btn-secondary" type="button">
-                  SELECT LEVEL
-                </button>
+                <div class="overlay-actions--split">
+                  <button id="levels-btn" class="btn-secondary" type="button">
+                    LEVEL SELECT
+                  </button>
+                  <button id="settings-btn" class="btn-secondary" type="button">
+                    SETTINGS
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -187,11 +193,81 @@
           <div id="level-select-screen" class="overlay overlay--levels is-hidden">
             <div class="overlay-card overlay-card--wide">
               <div class="brand-badge">CIRCUIT SELECT</div>
-              <h2 class="overlay-heading">CHOOSE SECTOR</h2>
-              <div id="level-list" class="level-list"></div>
+              <div class="results-header">
+                <div>
+                  <h2 class="overlay-heading">CHOOSE SECTOR</h2>
+                  <p id="level-progress-summary" class="game-subtitle">Complete each sector to unlock the next.</p>
+                </div>
+              </div>
+              <div id="level-list" class="level-list" role="list"></div>
               <div class="overlay-actions overlay-actions--row">
                 <button id="level-back-btn" class="btn-secondary" type="button">
                   BACK TO MENU
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- State: SETTINGS -->
+          <div id="settings-screen" class="overlay overlay--settings is-hidden">
+            <div class="overlay-card overlay-card--wide">
+              <div class="brand-badge">CABINET CONFIG</div>
+              <h2 class="overlay-heading">SETTINGS</h2>
+              <p class="game-subtitle">Audio, controls, and visual telemetry options.</p>
+
+              <div class="settings-grid">
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-title">SOUND EFFECTS</span>
+                    <span class="setting-desc">Synthesized arcade audio cues</span>
+                  </div>
+                  <button id="set-audio-btn" class="btn-secondary setting-toggle" type="button" aria-pressed="true">
+                    ON
+                  </button>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-title">MASTER VOLUME</span>
+                    <span id="set-volume-val" class="setting-desc">60%</span>
+                  </div>
+                  <input id="set-volume-range" class="setting-slider" type="range" min="0" max="100" step="5" value="60" aria-label="Master Volume" />
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-title">SCREEN SHAKE</span>
+                    <span class="setting-desc">Impact &amp; collision camera impulse</span>
+                  </div>
+                  <button id="set-shake-btn" class="btn-secondary setting-toggle" type="button" aria-pressed="true">
+                    ON
+                  </button>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-title">TOUCH CONTROLS</span>
+                    <span class="setting-desc">On-screen steering &amp; boost buttons</span>
+                  </div>
+                  <button id="set-controls-btn" class="btn-secondary setting-toggle" type="button">
+                    AUTO
+                  </button>
+                </div>
+
+                <div class="setting-row setting-row--danger">
+                  <div class="setting-info">
+                    <span class="setting-title">CAREER PROGRESS</span>
+                    <span class="setting-desc">Lock sectors back to Sector 01</span>
+                  </div>
+                  <button id="set-reset-progress-btn" class="btn-ghost setting-reset" type="button">
+                    RESET PROGRESS
+                  </button>
+                </div>
+              </div>
+
+              <div class="overlay-actions overlay-actions--row">
+                <button id="settings-back-btn" class="btn-primary" type="button">
+                  DONE
                 </button>
               </div>
             </div>
@@ -229,6 +305,9 @@
                 </button>
                 <button id="pause-restart-btn" class="btn-secondary" type="button">
                   RESTART
+                </button>
+                <button id="pause-settings-btn" class="btn-secondary" type="button">
+                  SETTINGS
                 </button>
                 <button id="pause-menu-btn" class="btn-ghost" type="button">
                   MAIN MENU

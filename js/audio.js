@@ -52,7 +52,16 @@
      * @returns {boolean}
      */
     toggleMute() {
-      this.muted = !this.muted;
+      return this.setMuted(!this.muted);
+    }
+
+    /**
+     * Sets muted state safely.
+     * @param {boolean} muted
+     * @returns {boolean}
+     */
+    setMuted(muted) {
+      this.muted = Boolean(muted);
       if (this.masterGain && this.context) {
         this.masterGain.gain.setValueAtTime(
           this.muted ? 0 : this.volume,
@@ -60,6 +69,23 @@
         );
       }
       return this.muted;
+    }
+
+    /**
+     * Sets master audio volume (0..1).
+     * @param {number} volume
+     * @returns {number}
+     */
+    setVolume(volume) {
+      const clamped = Math.max(0, Math.min(1, Number(volume) || 0));
+      this.volume = clamped;
+      if (this.masterGain && this.context && !this.muted) {
+        this.masterGain.gain.setValueAtTime(
+          this.volume,
+          this.context.currentTime
+        );
+      }
+      return this.volume;
     }
 
     /**

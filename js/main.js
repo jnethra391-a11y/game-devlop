@@ -23,6 +23,7 @@
       [GameState.LOADING]: document.getElementById('loading-screen'),
       [GameState.MAIN_MENU]: document.getElementById('main-menu-screen'),
       [GameState.LEVEL_SELECT]: document.getElementById('level-select-screen'),
+      [GameState.SETTINGS]: document.getElementById('settings-screen'),
       [GameState.READY]: document.getElementById('ready-screen'),
       [GameState.PAUSED]: document.getElementById('pause-screen'),
       [GameState.LEVEL_COMPLETE]: document.getElementById('level-complete-screen'),
@@ -30,10 +31,19 @@
     };
 
     const ui = {
+      cabinet: document.getElementById('game-container'),
       loadingBar: document.getElementById('loading-bar'),
       loadingStatus: document.getElementById('loading-status'),
       loadingPercent: document.getElementById('loading-percent'),
+      menuProgress: document.getElementById('menu-progress'),
+      levelProgressSummary: document.getElementById('level-progress-summary'),
       levelList: document.getElementById('level-list'),
+      setAudioBtn: document.getElementById('set-audio-btn'),
+      setVolumeRange: document.getElementById('set-volume-range'),
+      setVolumeVal: document.getElementById('set-volume-val'),
+      setShakeBtn: document.getElementById('set-shake-btn'),
+      setControlsBtn: document.getElementById('set-controls-btn'),
+      setResetProgressBtn: document.getElementById('set-reset-progress-btn'),
       readyLevelName: document.getElementById('ready-level-name'),
       readyBriefing: document.getElementById('ready-briefing'),
       lcCard: document.getElementById('lc-card'),
@@ -89,12 +99,52 @@
 
     const activeCanvasPointers = new Map();
     const audio = new SplitTrack.AudioManager();
+    let settingsReturnState = GameState.MAIN_MENU;
+    let resetConfirmArmed = false;
 
     const unlockAudioOnGesture = () => {
       audio.unlock();
     };
     global.addEventListener('pointerdown', unlockAudioOnGesture, { once: true });
     global.addEventListener('keydown', unlockAudioOnGesture, { once: true });
+
+    const CONTROL_LABELS = {
+      auto: 'AUTO',
+      touch: 'ALWAYS ON',
+      keyboard: 'HIDDEN',
+    };
+
+    const syncSettingsUI = (settingsSnapshot) => {
+      const cfg = settingsSnapshot || game.settings;
+      if (!cfg) {
+        return;
+      }
+      if (ui.setAudioBtn) {
+        ui.setAudioBtn.textContent = cfg.muted ? 'OFF' : 'ON';
+        ui.setAudioBtn.setAttribute('aria-pressed', String(!cfg.muted));
+      }
+      const volPct = Math.round((cfg.volume ?? 0.6) * 100);
+      if (ui.setVolumeRange) {
+        ui.setVolumeRange.value = String(volPct);
+      }
+      if (ui.setVolumeVal) {
+        ui.setVolumeVal.textContent = `${volPct}%`;
+      }
+      if (ui.setShakeBtn) {
+        ui.setShakeBtn.textContent = cfg.screenShake !== false ? 'ON' : 'OFF';
+        ui.setShakeBtn.setAttribute('aria-pressed', String(cfg.screenShake !== false));
+      }
+      if (ui.setControlsBtn) {
+        ui.setControlsBtn.textContent = CONTROL_LABELS[cfg.controlMode] || 'AUTO';
+      }
+      if (ui.cabinet) {
+        ui.cabinet.classList.toggle('controls-touch', cfg.controlMode === 'touch');
+        ui.cabinet.classList.toggle('controls-keyboard', cfg.controlMode === 'keyboard');
+      }
+      if (ui.setResetProgressBtn && !resetConfirmArmed) {
+        ui.setResetProgressBtn.textContent = 'RESET PROGRESS';
+      }
+    };
 
     const renderLevelList = (selectedIndex) => {
       if (!ui.levelList) {
@@ -103,11 +153,28 @@
       const levels = SplitTrack.LevelRegistry.getAll();
       ui.levelList.innerHTML = '';
 
+      if (ui.levelProgressSummary) {
+        const snap = game.getSnapshot();
+        ui.levelProgressSummary.textContent = `Sectors unlocked: ${snap.highestUnlocked + 1} / ${levels.length} · Completed: ${snap.completedCount}`;
+      }
+
       levels.forEach((level, idx) => {
+        const prog = game.getLevelProgress(idx);
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = `level-card${idx === selectedIndex ? ' is-selected' : ''}`;
+        card.disabled = !prog.unlocked;
+
+        const classes = ['level-card'];
+        if (idx === selectedIndex && prog.unlocked) classes.push('is-selected');
+        if (prog.completed) classes.push('is-completed');
+        if (!prog.unlocked) classes.push('is-locked');
+        card.className = classes.join(' ');
         card.dataset.levelIndex = String(idx);
+        card.dataset.unlocked = String(prog.unlocked);
+        card.dataset.completed = String(prog.completed);
+
+        const topRow = document.createElement('div');
+        topRow.className = 'level-card-top';
 
         const title = document.createElement('span');
         title.className = 'level-card-title';
@@ -117,11 +184,42 @@
         meta.className = 'level-card-meta';
         meta.textContent = `${Math.round(level.baseSpeed * 0.45)} KM/H`;
 
-        card.appendChild(title);
-        card.appendChild(meta);
+        topRow.appendChild(title);
+        topRow.appendChild(meta);
+
+        const bottomRow = document.createElement('div');
+        bottomRow.className = 'level-card-bottom';
+
+        const statusBadge = document.createElement('span');
+        statusBadge.className = prog.completed
+          ? 'level-card-status level-card-status--completed'
+          : prog.unlocked
+            ? 'level-card-status level-card-status--unlocked'
+            : 'level-card-status level-card-status--locked';
+        statusBadge.textContent = prog.completed
+          ? `✓ COMPLETED · RANK ${prog.bestGrade}`
+          : prog.unlocked
+            ? 'UNLOCKED'
+            : '🔒 LOCKED';
+
+        const recordText = document.createElement('span');
+        recordText.className = 'level-card-record';
+        recordText.textContent = prog.completed
+          ? `BEST ${String(prog.bestScore).padStart(6, '0')}`
+          : prog.unlocked
+            ? `${level.rules.targetDistance} M`
+            : `CLEAR LVL ${idx}`;
+
+        bottomRow.appendChild(statusBadge);
+        bottomRow.appendChild(recordText);
+
+        card.appendChild(topRow);
+        card.appendChild(bottomRow);
+
         card.addEventListener('click', () => {
-          game.selectLevel(idx);
-          game.transitionTo(GameState.READY);
+          if (game.selectLevel(idx, { enforceUnlock: true })) {
+            game.transitionTo(GameState.READY);
+          }
         });
 
         ui.levelList.appendChild(card);
@@ -167,8 +265,15 @@
         });
       }
 
-      if (state === GameState.LEVEL_SELECT) {
+      if (state === GameState.MAIN_MENU) {
+        if (ui.menuProgress) {
+          ui.menuProgress.textContent = `SECTORS UNLOCKED: ${(snapshot.highestUnlocked ?? 0) + 1} / ${snapshot.totalLevels ?? 6} · CLEARED: ${snapshot.completedCount ?? 0}`;
+        }
+      } else if (state === GameState.LEVEL_SELECT) {
         renderLevelList(game.levelIndex);
+      } else if (state === GameState.SETTINGS) {
+        resetConfirmArmed = false;
+        syncSettingsUI(snapshot.settings);
       } else if (state === GameState.READY) {
         if (ui.readyLevelName) {
           ui.readyLevelName.textContent = snapshot.levelName;
@@ -240,15 +345,17 @@
 
     // Single guarded animation loop
     game.startLoop();
+    syncMuteButton();
+    syncSettingsUI(game.settings);
     syncUIForState(game.getState(), game.getSnapshot());
 
-    const syncMuteButton = () => {
+    function syncMuteButton() {
       if (!ui.muteBtn) {
         return;
       }
       ui.muteBtn.textContent = audio.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
       ui.muteBtn.setAttribute('aria-pressed', String(audio.muted));
-    };
+    }
 
     const bindClick = (id, handler) => {
       const el = document.getElementById(id);
@@ -258,11 +365,72 @@
     };
 
     // Main Menu actions
-    bindClick('play-btn', () => game.transitionTo(GameState.READY));
+    bindClick('play-btn', () => {
+      if (!game.isLevelUnlocked(game.levelIndex)) {
+        game.selectLevel(game.progress.highestUnlocked || 0);
+      }
+      game.transitionTo(GameState.READY);
+    });
     bindClick('levels-btn', () => game.transitionTo(GameState.LEVEL_SELECT));
+    bindClick('settings-btn', () => {
+      settingsReturnState = GameState.MAIN_MENU;
+      game.transitionTo(GameState.SETTINGS);
+    });
 
     // Level Select actions
     bindClick('level-back-btn', () => game.transitionTo(GameState.MAIN_MENU));
+
+    // Settings actions
+    bindClick('settings-back-btn', () => {
+      const target =
+        settingsReturnState === GameState.PAUSED
+          ? GameState.PAUSED
+          : GameState.MAIN_MENU;
+      game.transitionTo(target);
+    });
+    bindClick('set-audio-btn', () => {
+      const updated = game.updateSettings({ muted: !game.settings.muted });
+      if (!updated.muted) {
+        audio.playCue('toggle');
+      }
+      syncMuteButton();
+      syncSettingsUI(updated);
+    });
+    if (ui.setVolumeRange) {
+      ui.setVolumeRange.addEventListener('input', (e) => {
+        const val = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+        const updated = game.updateSettings({ volume: val });
+        syncSettingsUI(updated);
+      });
+    }
+    bindClick('set-shake-btn', () => {
+      const updated = game.updateSettings({
+        screenShake: !game.settings.screenShake,
+      });
+      audio.playCue('toggle');
+      syncSettingsUI(updated);
+    });
+    bindClick('set-controls-btn', () => {
+      const order = ['auto', 'touch', 'keyboard'];
+      const curIdx = order.indexOf(game.settings.controlMode);
+      const nextMode = order[(curIdx + 1) % order.length];
+      const updated = game.updateSettings({ controlMode: nextMode });
+      audio.playCue('toggle');
+      syncSettingsUI(updated);
+    });
+    bindClick('set-reset-progress-btn', () => {
+      if (!resetConfirmArmed) {
+        resetConfirmArmed = true;
+        if (ui.setResetProgressBtn) {
+          ui.setResetProgressBtn.textContent = 'CONFIRM RESET?';
+        }
+        return;
+      }
+      resetConfirmArmed = false;
+      game.resetProgress();
+      audio.playCue('toggle');
+      syncSettingsUI(game.settings);
+    });
 
     // Ready actions
     bindClick('launch-btn', () => game.transitionTo(GameState.PLAYING));
@@ -272,30 +440,35 @@
     bindClick('pause-btn', () => game.togglePause());
     bindClick('resume-btn', () => game.transitionTo(GameState.PLAYING));
     bindClick('pause-restart-btn', () => game.transitionTo(GameState.READY));
+    bindClick('pause-settings-btn', () => {
+      settingsReturnState = GameState.PAUSED;
+      game.transitionTo(GameState.SETTINGS);
+    });
     bindClick('pause-menu-btn', () => game.transitionTo(GameState.MAIN_MENU));
 
-    // Level Complete placeholder actions
+    // Level Complete actions
     bindClick('next-level-btn', () => game.advanceToNextLevel());
     bindClick('lc-replay-btn', () => game.transitionTo(GameState.READY));
     bindClick('lc-menu-btn', () => game.transitionTo(GameState.MAIN_MENU));
 
-    // Game Over placeholder actions
+    // Game Over actions
     bindClick('retry-btn', () => game.transitionTo(GameState.READY));
     bindClick('go-levels-btn', () => game.transitionTo(GameState.LEVEL_SELECT));
     bindClick('go-menu-btn', () => game.transitionTo(GameState.MAIN_MENU));
 
-    // Placeholder trigger buttons for testing completion / game over during PLAYING
+    // Quick test completion / game over triggers during PLAYING
     bindClick('demo-complete-btn', () => game.transitionTo(GameState.LEVEL_COMPLETE));
     bindClick('demo-gameover-btn', () => game.transitionTo(GameState.GAME_OVER));
 
     // Audio toggle
     if (ui.muteBtn) {
       ui.muteBtn.addEventListener('click', () => {
-        audio.toggleMute();
-        if (!audio.muted) {
+        const updated = game.updateSettings({ muted: !audio.muted });
+        if (!updated.muted) {
           audio.playCue('toggle');
         }
         syncMuteButton();
+        syncSettingsUI(updated);
       });
     }
 
@@ -474,13 +647,30 @@
         ) {
           event.preventDefault();
           game.togglePause();
+        } else if (
+          event.code === 'Escape' &&
+          currentState === GameState.SETTINGS
+        ) {
+          event.preventDefault();
+          game.transitionTo(
+            settingsReturnState === GameState.PAUSED
+              ? GameState.PAUSED
+              : GameState.MAIN_MENU
+          );
+        } else if (
+          event.code === 'Escape' &&
+          currentState === GameState.LEVEL_SELECT
+        ) {
+          event.preventDefault();
+          game.transitionTo(GameState.MAIN_MENU);
         }
       } else if (event.code === 'KeyM') {
-        audio.toggleMute();
-        if (!audio.muted) {
+        const updated = game.updateSettings({ muted: !audio.muted });
+        if (!updated.muted) {
           audio.playCue('toggle');
         }
         syncMuteButton();
+        syncSettingsUI(updated);
       }
     });
 

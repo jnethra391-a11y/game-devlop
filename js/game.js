@@ -6,6 +6,9 @@
   const LOGICAL_WIDTH = 960;
   const LOGICAL_HEIGHT = 600;
   const PIXELS_TO_METERS = 0.14;
+  const PROGRESS_STORAGE_KEY = 'splittrack_progress_v1';
+  const SETTINGS_STORAGE_KEY = 'splittrack_settings_v1';
+  const GRADE_ORDER = Object.freeze({ S: 4, A: 3, B: 2, C: 1 });
 
   const DEFAULT_RULES = Object.freeze({
     timeLimit: 60,
@@ -31,6 +34,7 @@
     LOADING: 'LOADING',
     MAIN_MENU: 'MAIN_MENU',
     LEVEL_SELECT: 'LEVEL_SELECT',
+    SETTINGS: 'SETTINGS',
     READY: 'READY',
     PLAYING: 'PLAYING',
     PAUSED: 'PAUSED',
@@ -43,8 +47,9 @@
    */
   const VALID_TRANSITIONS = Object.freeze({
     [GameState.LOADING]: [GameState.MAIN_MENU],
-    [GameState.MAIN_MENU]: [GameState.LEVEL_SELECT, GameState.READY],
+    [GameState.MAIN_MENU]: [GameState.LEVEL_SELECT, GameState.READY, GameState.SETTINGS],
     [GameState.LEVEL_SELECT]: [GameState.READY, GameState.MAIN_MENU],
+    [GameState.SETTINGS]: [GameState.MAIN_MENU, GameState.PAUSED],
     [GameState.READY]: [GameState.PLAYING, GameState.LEVEL_SELECT, GameState.MAIN_MENU],
     [GameState.PLAYING]: [
       GameState.PAUSED,
@@ -52,7 +57,12 @@
       GameState.GAME_OVER,
       GameState.MAIN_MENU,
     ],
-    [GameState.PAUSED]: [GameState.PLAYING, GameState.READY, GameState.MAIN_MENU],
+    [GameState.PAUSED]: [
+      GameState.PLAYING,
+      GameState.READY,
+      GameState.MAIN_MENU,
+      GameState.SETTINGS,
+    ],
     [GameState.LEVEL_COMPLETE]: [
       GameState.READY,
       GameState.LEVEL_SELECT,
@@ -214,6 +224,11 @@
       this._loopToken = 0;
       this._lastTimestamp = 0;
 
+      // Persistent career progression & settings
+      this.progress = this._loadProgress();
+      this.settings = this._loadSettings();
+      this._applySettingsToSubsystems();
+
       this._loop = this._loop.bind(this);
       this.stateManager.subscribe((nextState, prevState) => {
         this._handleStateChanged(nextState, prevState);
@@ -243,12 +258,20 @@
 
     /**
      * Selects a level by index and refreshes track configuration.
+     * Pass { enforceUnlock: true } from UI navigation to block locked levels.
      * @param {number} index
+     * @param {{enforceUnlock?: boolean}} [options]
+     * @returns {boolean}
      */
-    selectLevel(index) {
+    selectLevel(index, options = {}) {
       const levels = SplitTrack.LevelRegistry.getAll();
       const safeIndex =
         Number.isInteger(index) && index >= 0 && index < levels.length ? index : 0;
+
+      if (options.enforceUnlock && !this.isLevelUnlocked(safeIndex)) {
+        this.audio.playCue('toggle');
+        return false;
+      }
 
       this.levelIndex = safeIndex;
       this.currentLevel = SplitTrack.LevelRegistry.getByIndex(safeIndex);
@@ -258,6 +281,151 @@
       this.obstacles.setLevel(this.currentLevel);
       this._resetRunStats();
       this._emitHudUpdate();
+      return true;
+    }
+
+    isLevelUnlocked(index) {
+      return index === 0 || index <= (this.progress ? this.progress.highestUnlocked : 0);
+    }
+
+    isLevelCompleted(index) {
+      return Boolean(this.progress && this.progress.completed && this.progress.completed[index]);
+    }
+
+    getLevelProgress(index) {
+      const record =
+        (this.progress && this.progress.completed && this.progress.completed[index]) ||
+        null;
+      return {
+        index,
+        unlocked: this.isLevelUnlocked(index),
+        completed: Boolean(record),
+        bestGrade: record ? record.grade : null,
+        bestScore: record ? record.bestScore : 0,
+      };
+    }
+
+    _recordLevelCompletion() {
+      const levels = SplitTrack.LevelRegistry.getAll();
+      const perf = this._computePerformance();
+      const scoreInt = Math.max(0, Math.floor(this.score));
+      const existing = this.progress.completed[this.levelIndex];
+
+      const bestGrade =
+        existing && (GRADE_ORDER[existing.grade] || 0) > (GRADE_ORDER[perf.grade] || 0)
+          ? existing.grade
+          : perf.grade;
+      const bestScore = existing ? Math.max(existing.bestScore, scoreInt) : scoreInt;
+
+      this.progress.completed[this.levelIndex] = {
+        grade: bestGrade,
+        bestScore,
+      };
+      this.progress.highestUnlocked = Math.max(
+        this.progress.highestUnlocked,
+        Math.min(levels.length - 1, this.levelIndex + 1)
+      );
+      this._saveProgress();
+    }
+
+    resetProgress() {
+      this.progress = { highestUnlocked: 0, completed: {} };
+      try {
+        if (global.localStorage) {
+          global.localStorage.removeItem(PROGRESS_STORAGE_KEY);
+        }
+      } catch (_e) {
+        // Ignore storage restrictions
+      }
+      this.selectLevel(0);
+    }
+
+    updateSettings(patch = {}) {
+      if (typeof patch.muted === 'boolean') {
+        this.settings.muted = patch.muted;
+      }
+      if (typeof patch.volume === 'number' && !Number.isNaN(patch.volume)) {
+        this.settings.volume = Math.max(0, Math.min(1, patch.volume));
+      }
+      if (typeof patch.screenShake === 'boolean') {
+        this.settings.screenShake = patch.screenShake;
+      }
+      if (
+        patch.controlMode === 'auto' ||
+        patch.controlMode === 'touch' ||
+        patch.controlMode === 'keyboard'
+      ) {
+        this.settings.controlMode = patch.controlMode;
+      }
+      this._applySettingsToSubsystems();
+      this._saveSettings();
+      this._emitHudUpdate();
+      return { ...this.settings };
+    }
+
+    _applySettingsToSubsystems() {
+      if (this.audio) {
+        if (typeof this.audio.setVolume === 'function') {
+          this.audio.setVolume(this.settings.volume);
+        }
+        if (typeof this.audio.setMuted === 'function') {
+          this.audio.setMuted(this.settings.muted);
+        }
+      }
+    }
+
+    _loadProgress() {
+      const fallback = { highestUnlocked: 0, completed: {} };
+      try {
+        const raw = global.localStorage && global.localStorage.getItem(PROGRESS_STORAGE_KEY);
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        return {
+          highestUnlocked: Math.max(0, Number(parsed.highestUnlocked) || 0),
+          completed: parsed.completed && typeof parsed.completed === 'object' ? parsed.completed : {},
+        };
+      } catch (_e) {
+        return fallback;
+      }
+    }
+
+    _saveProgress() {
+      try {
+        if (global.localStorage) {
+          global.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(this.progress));
+        }
+      } catch (_e) {
+        // Ignore storage restrictions
+      }
+    }
+
+    _loadSettings() {
+      const fallback = { muted: false, volume: 0.6, screenShake: true, controlMode: 'auto' };
+      try {
+        const raw = global.localStorage && global.localStorage.getItem(SETTINGS_STORAGE_KEY);
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        return {
+          muted: Boolean(parsed.muted),
+          volume: typeof parsed.volume === 'number' ? Math.max(0, Math.min(1, parsed.volume)) : 0.6,
+          screenShake: parsed.screenShake !== false,
+          controlMode: ['auto', 'touch', 'keyboard'].includes(parsed.controlMode)
+            ? parsed.controlMode
+            : 'auto',
+        };
+      } catch (_e) {
+        return fallback;
+      }
+    }
+
+    _saveSettings() {
+      try {
+        if (global.localStorage) {
+          global.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
+        }
+      } catch (_e) {
+        // Ignore storage restrictions
+      }
     }
 
     _resolveRules(levelConfig) {
@@ -485,6 +653,7 @@
           break;
 
         case GameState.LEVEL_SELECT:
+        case GameState.SETTINGS:
           this.scrollSpeed = this.currentLevel.baseSpeed * 0.45;
           break;
 
@@ -510,6 +679,12 @@
           break;
 
         case GameState.LEVEL_COMPLETE:
+          this.player.clearInputs();
+          this.scrollSpeed = 0;
+          this._recordLevelCompletion();
+          this.audio.playCue('toggle');
+          break;
+
         case GameState.GAME_OVER:
           this.player.clearInputs();
           this.scrollSpeed = 0;
@@ -967,7 +1142,7 @@
       ctx.rect(0, 0, this.logicalWidth, this.logicalHeight);
       ctx.clip();
 
-      if (this.shakeTimer > 0) {
+      if (this.shakeTimer > 0 && (!this.settings || this.settings.screenShake !== false)) {
         const mag = this.shakeIntensity * (this.shakeTimer / 0.28);
         const sx = (Math.sin(this.elapsedTime * 95) || 0) * mag;
         const sy = (Math.cos(this.elapsedTime * 110) || 0) * mag * 0.6;
@@ -1183,6 +1358,10 @@
         lowHealthThreshold: this.rules.lowHealthThreshold,
         shields: this.shields,
         maxShields: this.maxShields,
+        highestUnlocked: this.progress ? this.progress.highestUnlocked : 0,
+        completedCount: this.progress ? Object.keys(this.progress.completed).length : 0,
+        totalLevels: SplitTrack.LevelRegistry.getAll().length,
+        settings: this.settings ? { ...this.settings } : { muted: false, volume: 0.6, screenShake: true, controlMode: 'auto' },
         mode: this.stateManager.getState(),
         loopCount: this._isLoopRunning ? 1 : 0,
       };
