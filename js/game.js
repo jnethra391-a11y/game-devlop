@@ -10,6 +10,7 @@
   const DEFAULT_RULES = Object.freeze({
     timeLimit: 60,
     targetDistance: 2000,
+    maxHealth: 3,
     maxEnergy: 100,
     boostDrainRate: 28,
     energyRegenRate: 12,
@@ -176,6 +177,13 @@
         (this.currentLevel && this.currentLevel.dangerousRoutesConfig) || {
           enabled: false,
         };
+      this.championshipConfig =
+        (this.currentLevel && this.currentLevel.championshipConfig) || {
+          enabled: false,
+        };
+      this.victoryActive = false;
+      this.victoryTimer = 0;
+      this._victoryBurstTimer = 0;
       this.failureReason = '';
       this.score = 0;
       this.elapsedTime = 0;
@@ -260,6 +268,7 @@
           200,
           Number(r.targetDistance) || DEFAULT_RULES.targetDistance
         ),
+        maxHealth: Math.max(1, Math.round(Number(r.maxHealth) || DEFAULT_RULES.maxHealth)),
         maxEnergy: Math.max(20, Number(r.maxEnergy) || DEFAULT_RULES.maxEnergy),
         boostDrainRate:
           r.boostDrainRate ?? DEFAULT_RULES.boostDrainRate,
@@ -294,6 +303,13 @@
         (this.currentLevel && this.currentLevel.dangerousRoutesConfig) || {
           enabled: false,
         };
+      this.championshipConfig =
+        (this.currentLevel && this.currentLevel.championshipConfig) || {
+          enabled: false,
+        };
+      this.victoryActive = false;
+      this.victoryTimer = 0;
+      this._victoryBurstTimer = 0;
       this.failureReason = '';
       this.score = 0;
       this.elapsedTime = 0;
@@ -314,6 +330,7 @@
       this.popups.length = 0;
       this._wasRouteLocked = false;
       this.track.reset();
+      this.player.setMaxHealth(this.rules.maxHealth);
       this.player.reset();
       this.obstacles.reset();
       this.collision.reset();
@@ -539,6 +556,35 @@
       }
 
       const isPlaying = state === GameState.PLAYING;
+
+      // Special Final Championship victory sequence after crossing finish line
+      if (isPlaying && this.victoryActive) {
+        this.victoryTimer = Math.max(0, this.victoryTimer - dt);
+        this._victoryBurstTimer -= dt;
+        this.scrollSpeed *= Math.exp(-1.2 * dt);
+
+        if (this._victoryBurstTimer <= 0) {
+          this._victoryBurstTimer = 0.28;
+          const colors = ['#fbbf24', '#00e5ff', '#22c55e', '#f472b6'];
+          const bx = 220 + ((this.particles.length * 73) % 520);
+          const by = 110 + ((this.particles.length * 41) % 240);
+          const color = colors[this.particles.length % colors.length];
+          this._emitParticles(bx, by, color, 22);
+        }
+
+        this.track.update(dt, this.scrollSpeed);
+        this.player.update(dt, { allowControl: false, speedRatio: 0.9 });
+        this.obstacles.update(dt, this.scrollSpeed, { spawnActive: false });
+        this._updateEffects(dt);
+
+        if (this.victoryTimer <= 0) {
+          this.victoryActive = false;
+          this.transitionTo(GameState.LEVEL_COMPLETE);
+        }
+        this._emitHudUpdate();
+        return;
+      }
+
       const manualBoost = isPlaying && this.player.input.boost && this.energy > 0;
       const pickupBoost = isPlaying && this.boostPickupTimer > 0;
       const isBoosting = manualBoost || pickupBoost;
@@ -676,7 +722,11 @@
 
         if (this.stateManager.is(GameState.PLAYING)) {
           if (this.distanceMeters >= this.rules.targetDistance) {
-            this.transitionTo(GameState.LEVEL_COMPLETE);
+            if (this.championshipConfig.enabled) {
+              this._startChampionshipVictory();
+            } else {
+              this.transitionTo(GameState.LEVEL_COMPLETE);
+            }
           } else if (this.remainingTime <= 0) {
             this.failureReason = `TIME EXPIRED · ${Math.floor(this.distanceMeters)} / ${this.rules.targetDistance} M`;
             this.transitionTo(GameState.GAME_OVER);
@@ -928,11 +978,62 @@
         selectedRoute: this.player.selectedRoute,
         routeLocked: this.player.routeLocked,
         showRouteFeedback: true,
+        finishScreenY:
+          this.championshipConfig.enabled && this.championshipConfig.hasFinishLine
+            ? this.player.y -
+              (this.rules.targetDistance - this.distanceMeters) / PIXELS_TO_METERS
+            : null,
+        finishLabel: this.championshipConfig.finishLabel || 'CHAMPIONSHIP FINISH',
       });
       this.obstacles.render(ctx);
       this.player.draw(ctx);
       this._renderEffects(ctx);
 
+      if (this.victoryActive) {
+        this._renderVictoryOverlay(ctx);
+      }
+
+      ctx.restore();
+    }
+
+    _startChampionshipVictory() {
+      this.victoryActive = true;
+      this.victoryTimer = Math.max(0.8, Number(this.championshipConfig.victoryDuration) || 1.8);
+      this._victoryBurstTimer = 0;
+      this.player.clearInputs();
+      this.player.invulnerableTimer = 99;
+      this.score += 1000;
+      this._emitParticles(
+        this.player.x + this.player.width * 0.5,
+        this.player.y,
+        '#fbbf24',
+        28
+      );
+      this._spawnPopup(
+        this.player.x + this.player.width * 0.5,
+        this.player.y - 36,
+        'FINISH! +1000 CHAMPIONSHIP!',
+        '#fbbf24'
+      );
+      this.audio.playCue('victory');
+    }
+
+    _renderVictoryOverlay(ctx) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(9, 14, 26, 0.52)';
+      ctx.fillRect(140, 195, this.logicalWidth - 280, 96);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(140, 195, this.logicalWidth - 280, 96);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#00e5ff';
+      ctx.font = '800 13px Consolas, ui-monospace, monospace';
+      ctx.fillText('FINISH LINE CROSSED', this.logicalWidth * 0.5, 224);
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '900 28px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText('CHAMPIONSHIP VICTORY!', this.logicalWidth * 0.5, 260);
       ctx.restore();
     }
 
@@ -1064,6 +1165,8 @@
         routeMode: routeStatus.routeMode,
         activeRouteMode: routeStatus.activeRouteMode,
         dangerousRoutesEnabled: Boolean(this.dangerousRoutesConfig.enabled),
+        isChampionship: Boolean(this.championshipConfig.enabled),
+        victoryActive: Boolean(this.victoryActive),
         failureReason:
           this.failureReason ||
           `RUN TERMINATED · ${Math.floor(this.distanceMeters)} / ${this.rules.targetDistance} M`,

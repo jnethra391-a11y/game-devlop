@@ -548,11 +548,18 @@ body {
 }
 
 .overlay-card--wide {
-  width: min(100%, 460px);
+  width: min(100%, 540px);
 }
 
 .overlay-card--danger {
   border-top-color: var(--accent-coral);
+}
+
+.overlay-card--championship {
+  border-top-color: var(--accent-amber);
+  box-shadow:
+    0 20px 54px rgba(0, 0, 0, 0.7),
+    0 0 28px rgba(255, 183, 3, 0.25);
 }
 
 .brand-badge {
@@ -723,9 +730,18 @@ body {
 
 /* Level Select Cards */
 .level-list {
-  margin-top: 16px;
+  margin-top: 14px;
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+@media (max-width: 600px) {
+  .level-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 .level-card {

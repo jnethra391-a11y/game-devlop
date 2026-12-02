@@ -122,6 +122,8 @@
       this.environmentalEnabled = false;
       this.speedChallengeEnabled = false;
       this.dangerousRoutesEnabled = false;
+      this.limitedRecovery = false;
+      this.recoveryWaveInterval = 7;
       this.difficultyRamp = 0;
       this.config = { ...DEFAULT_OBSTACLE_CONFIG };
     }
@@ -147,6 +149,19 @@
         levelConfig &&
           levelConfig.dangerousRoutesConfig &&
           levelConfig.dangerousRoutesConfig.enabled
+      );
+      this.limitedRecovery = Boolean(
+        levelConfig &&
+          levelConfig.survivalConfig &&
+          levelConfig.survivalConfig.limitedRecovery
+      );
+      this.recoveryWaveInterval = Math.max(
+        3,
+        Number(
+          levelConfig &&
+            levelConfig.survivalConfig &&
+            levelConfig.survivalConfig.recoveryWaveInterval
+        ) || 7
       );
       this.difficultyRamp = 0;
       this.config = {
@@ -819,6 +834,15 @@
         return;
       }
 
+      // Keep recovery rare in survival endurance mode
+      const allowRepairHere =
+        !this.limitedRecovery || this._waveIndex % this.recoveryWaveInterval === 0;
+      const comboPickupKind = allowRepairHere
+        ? this._waveIndex % 2 === 0
+          ? 'repair'
+          : 'boost'
+        : 'coin';
+
       if (mode === 'switch-combo') {
         const grpA = `dr-combo-a-${slice.sequenceIndex}-${this._waveIndex}`;
         const grpB = `dr-combo-b-${slice.sequenceIndex}-${this._waveIndex}`;
@@ -869,7 +893,7 @@
           tag: 'B',
         });
         this.addObstacle({
-          kind: this._waveIndex % 2 === 0 ? 'repair' : 'boost',
+          kind: comboPickupKind,
           branch: dangerBranch,
           worldS: worldS + 150,
           laneOffset: side * 40,
@@ -964,7 +988,7 @@
         scoreBonus: 250,
       });
       this.addObstacle({
-        kind: this._waveIndex % 2 === 0 ? 'repair' : 'boost',
+        kind: allowRepairHere && this._waveIndex % 2 === 0 ? 'repair' : 'boost',
         branch: dangerBranch,
         worldS: worldS + 175,
         laneOffset: -side * 40,

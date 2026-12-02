@@ -112,6 +112,12 @@
         endFreq = 840;
         duration = 0.16;
         peakGain = 0.14;
+      } else if (type === 'victory') {
+        wave = 'triangle';
+        startFreq = 523.25;
+        endFreq = 1046.5;
+        duration = 0.42;
+        peakGain = 0.18;
       }
 
       osc.type = wave;

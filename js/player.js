@@ -92,6 +92,15 @@
     }
 
     /**
+     * Configures maximum shield/health limit for the active level and resets health.
+     * @param {number} maxHealth
+     */
+    setMaxHealth(maxHealth) {
+      this.maxHealth = Math.max(1, Math.round(Number(maxHealth) || 3));
+      this.health = this.maxHealth;
+    }
+
+    /**
      * Returns whether temporary post-damage invulnerability is active.
      * @returns {boolean}
      */

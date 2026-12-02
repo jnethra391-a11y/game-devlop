@@ -36,6 +36,9 @@
       levelList: document.getElementById('level-list'),
       readyLevelName: document.getElementById('ready-level-name'),
       readyBriefing: document.getElementById('ready-briefing'),
+      lcCard: document.getElementById('lc-card'),
+      lcBadge: document.getElementById('lc-badge'),
+      lcHeading: document.getElementById('lc-heading'),
       lcLevel: document.getElementById('lc-level'),
       lcGrade: document.getElementById('lc-grade'),
       lcPerformance: document.getElementById('lc-performance'),
@@ -43,6 +46,7 @@
       lcTime: document.getElementById('lc-time'),
       lcDistance: document.getElementById('lc-distance'),
       lcCoins: document.getElementById('lc-coins'),
+      nextLevelBtn: document.getElementById('next-level-btn'),
       goReason: document.getElementById('go-reason'),
       goScore: document.getElementById('go-score'),
       goTime: document.getElementById('go-time'),
@@ -174,6 +178,25 @@
           ui.readyBriefing.classList.toggle('is-hidden', !snapshot.levelBriefing);
         }
       } else if (state === GameState.LEVEL_COMPLETE) {
+        const isChamp = Boolean(snapshot.isChampionship);
+        if (ui.lcCard) {
+          ui.lcCard.classList.toggle('overlay-card--championship', isChamp);
+        }
+        if (ui.lcBadge) {
+          ui.lcBadge.textContent = isChamp
+            ? 'GRAND CHAMPIONSHIP CLEARED'
+            : 'SECTOR CLEARED';
+        }
+        if (ui.lcHeading) {
+          ui.lcHeading.textContent = isChamp
+            ? 'CHAMPION CROWNED!'
+            : 'LEVEL COMPLETE';
+        }
+        if (ui.nextLevelBtn) {
+          ui.nextLevelBtn.textContent = isChamp
+            ? 'NEW TOUR (LVL 1)'
+            : 'NEXT LEVEL';
+        }
         if (ui.lcLevel) {
           ui.lcLevel.textContent = snapshot.levelName;
         }

@@ -150,6 +150,7 @@
             type: 'MAIN',
             sequenceIndex: i,
             label,
+            routeMode,
             startS: seqStartS,
             endS: splitStartS,
             length: mainLength,
@@ -161,6 +162,7 @@
             type: 'SPLIT_OUT',
             sequenceIndex: i,
             label,
+            routeMode,
             startS: splitStartS,
             endS: branchStartS,
             length: splitLength,
@@ -172,6 +174,7 @@
             type: 'SPLIT',
             sequenceIndex: i,
             label,
+            routeMode,
             startS: branchStartS,
             endS: mergeStartS,
             length: branchLength,
@@ -183,6 +186,7 @@
             type: 'MERGE_IN',
             sequenceIndex: i,
             label,
+            routeMode,
             startS: mergeStartS,
             endS: mergeEndS,
             length: mergeLength,
@@ -532,6 +536,67 @@
       this._renderLaneMarkings(ctx, slices);
       this._renderCurbBoundaries(ctx, slices);
       this._renderRoadsidePylons(ctx);
+
+      if (
+        typeof routeState.finishScreenY === 'number' &&
+        routeState.finishScreenY >= -48 &&
+        routeState.finishScreenY <= this.height + 48
+      ) {
+        this._renderFinishLine(
+          ctx,
+          routeState.finishScreenY,
+          routeState.finishLabel || 'CHAMPIONSHIP FINISH'
+        );
+      }
+    }
+
+    _renderFinishLine(ctx, finishY, label) {
+      const slice = this.getSliceAtScreenY(
+        Math.max(0, Math.min(this.height, finishY))
+      );
+      ctx.save();
+
+      const drawBand = (x1, x2) => {
+        const w = x2 - x1;
+        if (w <= 8) return;
+        const cols = Math.max(8, Math.floor(w / 14));
+        const cellW = w / cols;
+        const rows = 2;
+        const cellH = 9;
+        for (let r = 0; r < rows; r += 1) {
+          for (let c = 0; c < cols; c += 1) {
+            ctx.fillStyle = (r + c) % 2 === 0 ? '#f8fafc' : '#0f172a';
+            ctx.fillRect(x1 + c * cellW, finishY - cellH + r * cellH, cellW + 0.5, cellH);
+          }
+        }
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x1, finishY - cellH, w, cellH * rows);
+      };
+
+      if (slice.halfGap > 2) {
+        drawBand(slice.leftOuterX + 6, slice.leftInnerX - 6);
+        drawBand(slice.rightInnerX + 6, slice.rightOuterX - 6);
+      } else {
+        drawBand(slice.leftOuterX + 6, slice.rightOuterX - 6);
+      }
+
+      // Overhead championship gantry banner
+      const bannerW = 240;
+      const bannerH = 22;
+      const bx = slice.centerX - bannerW * 0.5;
+      const by = finishY - 36;
+      ctx.fillStyle = 'rgba(9, 14, 26, 0.92)';
+      ctx.fillRect(bx, by, bannerW, bannerH);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx, by, bannerW, bannerH);
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '900 11px Consolas, ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🏁 ${label}`, slice.centerX, by + 15);
+      ctx.restore();
     }
 
     _sampleScreenSlices() {
