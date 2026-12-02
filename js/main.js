@@ -39,6 +39,7 @@
       levelProgressSummary: document.getElementById('level-progress-summary'),
       levelList: document.getElementById('level-list'),
       setAudioBtn: document.getElementById('set-audio-btn'),
+      setEngineBtn: document.getElementById('set-engine-btn'),
       setVolumeRange: document.getElementById('set-volume-range'),
       setVolumeVal: document.getElementById('set-volume-val'),
       setShakeBtn: document.getElementById('set-shake-btn'),
@@ -104,9 +105,13 @@
 
     const unlockAudioOnGesture = () => {
       audio.unlock();
+      if (audio.unlocked) {
+        global.removeEventListener('pointerdown', unlockAudioOnGesture);
+        global.removeEventListener('keydown', unlockAudioOnGesture);
+      }
     };
-    global.addEventListener('pointerdown', unlockAudioOnGesture, { once: true });
-    global.addEventListener('keydown', unlockAudioOnGesture, { once: true });
+    global.addEventListener('pointerdown', unlockAudioOnGesture);
+    global.addEventListener('keydown', unlockAudioOnGesture);
 
     const CONTROL_LABELS = {
       auto: 'AUTO',
@@ -122,6 +127,11 @@
       if (ui.setAudioBtn) {
         ui.setAudioBtn.textContent = cfg.muted ? 'OFF' : 'ON';
         ui.setAudioBtn.setAttribute('aria-pressed', String(!cfg.muted));
+      }
+      if (ui.setEngineBtn) {
+        const engOn = cfg.engineEnabled !== false;
+        ui.setEngineBtn.textContent = engOn ? 'ON' : 'OFF';
+        ui.setEngineBtn.setAttribute('aria-pressed', String(engOn));
       }
       const volPct = Math.round((cfg.volume ?? 0.6) * 100);
       if (ui.setVolumeRange) {
@@ -394,6 +404,15 @@
         audio.playCue('toggle');
       }
       syncMuteButton();
+      syncSettingsUI(updated);
+    });
+    bindClick('set-engine-btn', () => {
+      const updated = game.updateSettings({
+        engineEnabled: !(game.settings.engineEnabled !== false),
+      });
+      if (!updated.muted) {
+        audio.playCue('toggle');
+      }
       syncSettingsUI(updated);
     });
     if (ui.setVolumeRange) {

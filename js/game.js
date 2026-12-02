@@ -214,6 +214,10 @@
       this.boostPickupTimer = 0;
       this.shakeTimer = 0;
       this.shakeIntensity = 0;
+      this._wasManualBoost = false;
+      this._trailTimer = 0;
+      this._activeSpeedRatio = 0;
+      this._activeBoosting = false;
       this.particles = [];
       this.popups = [];
       this._wasRouteLocked = false;
@@ -344,6 +348,9 @@
       if (typeof patch.muted === 'boolean') {
         this.settings.muted = patch.muted;
       }
+      if (typeof patch.engineEnabled === 'boolean') {
+        this.settings.engineEnabled = patch.engineEnabled;
+      }
       if (typeof patch.volume === 'number' && !Number.isNaN(patch.volume)) {
         this.settings.volume = Math.max(0, Math.min(1, patch.volume));
       }
@@ -370,6 +377,9 @@
         }
         if (typeof this.audio.setMuted === 'function') {
           this.audio.setMuted(this.settings.muted);
+        }
+        if (typeof this.audio.setEngineEnabled === 'function') {
+          this.audio.setEngineEnabled(this.settings.engineEnabled !== false);
         }
       }
     }
@@ -400,13 +410,20 @@
     }
 
     _loadSettings() {
-      const fallback = { muted: false, volume: 0.6, screenShake: true, controlMode: 'auto' };
+      const fallback = {
+        muted: false,
+        engineEnabled: true,
+        volume: 0.6,
+        screenShake: true,
+        controlMode: 'auto',
+      };
       try {
         const raw = global.localStorage && global.localStorage.getItem(SETTINGS_STORAGE_KEY);
         if (!raw) return fallback;
         const parsed = JSON.parse(raw);
         return {
           muted: Boolean(parsed.muted),
+          engineEnabled: parsed.engineEnabled !== false,
           volume: typeof parsed.volume === 'number' ? Math.max(0, Math.min(1, parsed.volume)) : 0.6,
           screenShake: parsed.screenShake !== false,
           controlMode: ['auto', 'touch', 'keyboard'].includes(parsed.controlMode)
@@ -527,7 +544,7 @@
         return false;
       }
       const accepted = this.player.selectRoute(route);
-      this.audio.playCue(accepted ? 'confirm' : 'toggle');
+      this.audio.playCue(accepted ? 'switch_route' : 'blocked');
       this._emitHudUpdate();
       return accepted;
     }
@@ -650,16 +667,25 @@
         case GameState.MAIN_MENU:
           this._resetRunStats();
           this.scrollSpeed = this.currentLevel.baseSpeed * 0.55;
+          if (typeof this.audio.updateEngine === 'function') {
+            this.audio.updateEngine(false, 0, false);
+          }
           break;
 
         case GameState.LEVEL_SELECT:
         case GameState.SETTINGS:
           this.scrollSpeed = this.currentLevel.baseSpeed * 0.45;
+          if (typeof this.audio.updateEngine === 'function') {
+            this.audio.updateEngine(false, 0, false);
+          }
           break;
 
         case GameState.READY:
           this._resetRunStats();
           this.scrollSpeed = this.currentLevel.baseSpeed * 0.35;
+          if (typeof this.audio.updateEngine === 'function') {
+            this.audio.updateEngine(false, 0, false);
+          }
           this.audio.playCue('toggle');
           break;
 
@@ -675,20 +701,36 @@
 
         case GameState.PAUSED:
           this.player.clearInputs();
+          this._activeBoosting = false;
+          if (typeof this.audio.updateEngine === 'function') {
+            this.audio.updateEngine(false, 0, false);
+          }
           this.audio.playCue('toggle');
           break;
 
         case GameState.LEVEL_COMPLETE:
           this.player.clearInputs();
           this.scrollSpeed = 0;
+          this._activeBoosting = false;
+          if (typeof this.audio.updateEngine === 'function') {
+            this.audio.updateEngine(false, 0, false);
+          }
           this._recordLevelCompletion();
-          this.audio.playCue('toggle');
+          this.audio.playCue(
+            this.championshipConfig && this.championshipConfig.enabled
+              ? 'victory'
+              : 'level_complete'
+          );
           break;
 
         case GameState.GAME_OVER:
           this.player.clearInputs();
           this.scrollSpeed = 0;
-          this.audio.playCue('toggle');
+          this._activeBoosting = false;
+          if (typeof this.audio.updateEngine === 'function') {
+            this.audio.updateEngine(false, 0, false);
+          }
+          this.audio.playCue('game_over');
           break;
 
         default:
@@ -764,6 +806,11 @@
       const pickupBoost = isPlaying && this.boostPickupTimer > 0;
       const isBoosting = manualBoost || pickupBoost;
 
+      if (isPlaying && manualBoost && !this._wasManualBoost) {
+        this.audio.playCue('boost');
+      }
+      this._wasManualBoost = manualBoost;
+
       if (isPlaying) {
         this.elapsedTime += dt;
         this.remainingTime = Math.max(0, this.remainingTime - dt);
@@ -808,6 +855,27 @@
         1,
         this.scrollSpeed / (this.currentLevel.baseSpeed * peakSpeedScale)
       );
+      this._activeSpeedRatio = speedRatio;
+      this._activeBoosting = isBoosting;
+
+      if (typeof this.audio.updateEngine === 'function') {
+        this.audio.updateEngine(isPlaying && !this.victoryActive, speedRatio, isBoosting);
+      }
+
+      if (isPlaying && (isBoosting || Math.abs(this.player.vx) > 220)) {
+        this._trailTimer -= dt;
+        if (this._trailTimer <= 0) {
+          this._trailTimer = isBoosting ? 0.035 : 0.065;
+          const tailX = this.player.x + this.player.width * 0.5;
+          const tailY = this.player.y + this.player.height;
+          this._emitParticles(
+            tailX + (Math.abs(this.player.vx) > 220 ? (this.player.vx > 0 ? -12 : 12) : 0),
+            tailY,
+            isBoosting ? '#00e5ff' : '#ffb703',
+            3
+          );
+        }
+      }
 
       this.track.update(dt, this.scrollSpeed);
       this.player.update(dt, {
@@ -1008,13 +1076,24 @@
           const lostMult = this.scoreMultiplier > 1;
           this.scoreMultiplier = 1.0;
           this.score = Math.max(0, this.score - this.rules.collisionPenalty);
-          this.shakeTimer = 0.28;
-          this.shakeIntensity = 9;
+          const obsKind = evt.obstacle ? evt.obstacle.kind : '';
+          const isMajorImpact =
+            dmg.defeated ||
+            obsKind === 'roadblock' ||
+            obsKind === 'blockade' ||
+            obsKind === 'laser_gate' ||
+            obsKind === 'trap_zone' ||
+            obsKind === 'moving';
+          this.shakeTimer = isMajorImpact ? 0.34 : 0.24;
+          this.shakeIntensity = isMajorImpact ? 13 : 8;
           this.scrollSpeed = Math.max(
             this.currentLevel.baseSpeed * 0.45,
             this.scrollSpeed * 0.72
           );
-          this._emitParticles(evt.x, evt.y, '#ff4d6d', 20);
+          this._emitParticles(evt.x, evt.y, '#ff4d6d', isMajorImpact ? 24 : 16);
+          if (isMajorImpact) {
+            this._emitShockwave(evt.x, evt.y, '#ff4d6d', 64);
+          }
           this._spawnPopup(
             evt.x,
             evt.y - 16,
@@ -1050,6 +1129,21 @@
       }
     }
 
+    _emitShockwave(x, y, color, maxRadius = 60) {
+      this.particles.push({
+        kind: 'ring',
+        x,
+        y,
+        vx: 0,
+        vy: 0,
+        radius: 10,
+        maxRadius,
+        life: 0.32,
+        maxLife: 0.32,
+        color,
+      });
+    }
+
     _spawnPopup(x, y, text, color) {
       this.popups.push({
         x,
@@ -1072,6 +1166,10 @@
         pt.y += pt.vy * dt;
         pt.vx *= Math.exp(-4 * dt);
         pt.vy *= Math.exp(-4 * dt);
+        if (pt.kind === 'ring') {
+          const progress = 1 - Math.max(0, pt.life / pt.maxLife);
+          pt.radius = 10 + (pt.maxRadius - 10) * progress;
+        }
         pt.life -= dt;
         if (pt.life <= 0) {
           this.particles.splice(i, 1);
@@ -1092,11 +1190,20 @@
       ctx.save();
       for (let i = 0; i < this.particles.length; i += 1) {
         const pt = this.particles[i];
-        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
-        ctx.fill();
+        const alpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.globalAlpha = alpha;
+        if (pt.kind === 'ring') {
+          ctx.strokeStyle = pt.color;
+          ctx.lineWidth = 3 * alpha;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       ctx.textAlign = 'center';
@@ -1162,12 +1269,59 @@
       });
       this.obstacles.render(ctx);
       this.player.draw(ctx);
+      this._renderSpeedEffects(ctx);
       this._renderEffects(ctx);
 
       if (this.victoryActive) {
         this._renderVictoryOverlay(ctx);
       }
 
+      ctx.restore();
+    }
+
+    _renderSpeedEffects(ctx) {
+      const ratio = this._activeSpeedRatio || 0;
+      const boosting = Boolean(this._activeBoosting);
+      if (ratio <= 0.2 && !boosting) {
+        return;
+      }
+
+      ctx.save();
+      const intensity = Math.min(1, ratio * 0.85 + (boosting ? 0.35 : 0));
+      const streakCount = boosting ? 18 : 12;
+      const streakLen = 36 + intensity * 64;
+      const span = this.logicalHeight + streakLen * 2;
+
+      ctx.lineWidth = boosting ? 2.5 : 1.75;
+      for (let i = 0; i < streakCount; i += 1) {
+        const isLeft = i % 2 === 0;
+        const laneOffset = 22 + ((i * 29) % 130);
+        const x = isLeft ? laneOffset : this.logicalWidth - laneOffset;
+        const speedMul = 1.45 + (i % 4) * 0.28 + (boosting ? 0.55 : 0);
+        const y =
+          ((this.track.distance * speedMul + i * 113) % span) - streakLen;
+        ctx.strokeStyle = boosting
+          ? i % 3 === 0
+            ? `rgba(255, 183, 3, ${0.42 * intensity})`
+            : `rgba(0, 229, 255, ${0.46 * intensity})`
+          : `rgba(148, 163, 184, ${0.26 * intensity})`;
+
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + streakLen);
+        ctx.stroke();
+      }
+
+      if (boosting || ratio > 0.72) {
+        const glowAlpha = boosting ? 0.14 : (ratio - 0.72) * 0.32;
+        const edgeGrad = ctx.createLinearGradient(0, 0, this.logicalWidth, 0);
+        edgeGrad.addColorStop(0, `rgba(0, 229, 255, ${glowAlpha})`);
+        edgeGrad.addColorStop(0.14, 'rgba(0, 229, 255, 0)');
+        edgeGrad.addColorStop(0.86, 'rgba(255, 183, 3, 0)');
+        edgeGrad.addColorStop(1, `rgba(255, 183, 3, ${glowAlpha})`);
+        ctx.fillStyle = edgeGrad;
+        ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
+      }
       ctx.restore();
     }
 
