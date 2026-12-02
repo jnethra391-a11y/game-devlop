@@ -5,8 +5,8 @@
 
   /**
    * Player encapsulates the top-down 2D racing car: smooth steering physics,
-   * road-boundary clamping, boost/acceleration feel, engine animation, and
-   * reusable update(dt) / draw(ctx) methods.
+   * split-track curve alignment, road-boundary clamping, acceleration feel,
+   * engine animation, and reusable update(dt) / draw(ctx) methods.
    */
   class Player {
     constructor(track) {
@@ -16,6 +16,11 @@
       this.x = 0;
       this.y = 0;
       this.baseY = 0;
+
+      // Active branch alignment ('main' when unified, 'left' or 'right' when split)
+      this.activeBranch = 'main';
+      this._prevLeftCenterX = null;
+      this._prevRightCenterX = null;
 
       // Smooth steering & acceleration physics
       this.vx = 0;
@@ -42,10 +47,16 @@
      * Resets the player car to the lower-middle starting position.
      */
     reset() {
-      const bounds = this.track.getRoadBounds();
-      this.x = bounds.centerX - this.width * 0.5;
       this.baseY = this.track.height - this.height - 46;
       this.y = this.baseY;
+      const carCenterY = this.y + this.height * 0.5;
+      const bounds = this.track.getRoadBounds(carCenterY, 'left');
+
+      this.activeBranch = bounds.isSplit ? 'left' : 'main';
+      this.x = bounds.centerX - this.width * 0.5;
+      this._prevLeftCenterX = bounds.slice.leftCenterX;
+      this._prevRightCenterX = bounds.slice.rightCenterX;
+
       this.vx = 0;
       this.tiltAngle = 0;
       this.accelerationLevel = 0;
@@ -73,7 +84,7 @@
     }
 
     /**
-     * Reusable per-frame player update.
+     * Reusable per-frame player update with split-branch alignment and clamping.
      * @param {number} dt Delta time in seconds
      * @param {{allowControl?: boolean, speedRatio?: number}} [options]
      */
@@ -100,10 +111,35 @@
         }
       }
 
+      const carCenterY = this.y + this.height * 0.5;
+      const probeSlice = this.track.getSliceAtScreenY(carCenterY);
+
+      if (probeSlice.halfGap <= 2) {
+        this.activeBranch = 'main';
+      } else if (this.activeBranch === 'main') {
+        const carCenterX = this.x + this.width * 0.5;
+        this.activeBranch =
+          carCenterX < probeSlice.centerX ? 'left' : 'right';
+      }
+
+      // Apply continuous lateral road curve displacement so the car stays aligned
+      if (this._prevLeftCenterX !== null && this._prevRightCenterX !== null) {
+        if (this.activeBranch === 'left') {
+          this.x += probeSlice.leftCenterX - this._prevLeftCenterX;
+        } else if (this.activeBranch === 'right') {
+          this.x += probeSlice.rightCenterX - this._prevRightCenterX;
+        }
+      }
+      this._prevLeftCenterX = probeSlice.leftCenterX;
+      this._prevRightCenterX = probeSlice.rightCenterX;
+
       this.x += this.vx * dt;
 
-      // Clamp strictly within valid road boundaries
-      const bounds = this.track.getRoadBounds();
+      // Clamp strictly within valid unified or branch road boundaries
+      const bounds = this.track.getRoadBounds(
+        carCenterY,
+        this.activeBranch === 'main' ? null : this.activeBranch
+      );
       const maxCarX = bounds.maxX - this.width;
       if (this.x < bounds.minX) {
         this.x = bounds.minX;
@@ -117,8 +153,10 @@
         }
       }
 
-      // Smooth visual body bank proportional to horizontal velocity
-      const targetTilt = (this.vx / this.maxSteerSpeed) * this.maxTiltAngle;
+      // Smooth visual body bank combining steering velocity and curved road tangent
+      const steerTilt = (this.vx / this.maxSteerSpeed) * this.maxTiltAngle;
+      const roadTilt = bounds.slopeAngle * 0.85;
+      const targetTilt = steerTilt + roadTilt;
       const tiltLerp = Math.min(1, dt * 14);
       this.tiltAngle += (targetTilt - this.tiltAngle) * tiltLerp;
 
@@ -130,7 +168,6 @@
       const accelLerp = Math.min(1, dt * 6);
       this.accelerationLevel += (targetAccel - this.accelerationLevel) * accelLerp;
 
-      // Subtle forward surge when accelerating/boosting
       const surgeOffset = this.accelerationLevel * 12;
       this.y = this.baseY - surgeOffset;
     }
@@ -158,7 +195,6 @@
       const halfW = w * 0.5;
       const halfH = h * 0.5;
 
-      // Subtle engine vibration and exhaust flicker
       const engineVibY = Math.sin(this._animClock * 44) * 0.5;
       const flamePulse = 0.5 + 0.5 * Math.sin(this._animClock * 28);
       const cx = this.x + halfW;
@@ -187,7 +223,7 @@
       this._roundRect(ctx, -halfW + 2, -halfH + 5, w, h, 10);
       ctx.fill();
 
-      // Four tires slightly recessed under wheel wells
+      // Four tires
       ctx.fillStyle = '#090d16';
       this._roundRect(ctx, -halfW - 3, -halfH + 10, 6, 16, 2);
       ctx.fill();
@@ -313,8 +349,8 @@
       ctx.beginPath();
       ctx.moveTo(x + r, y);
       ctx.lineTo(x + width - r, y);
-      ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-      ctx.lineTo(x + width, y + height - r);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
       ctx.quadraticCurveTo(
         x + width,
         y + height,
@@ -322,8 +358,8 @@
         y + height
       );
       ctx.lineTo(x + r, y + height);
-      ctx.quadraticCurveTo(x, y + height, x, y + height - r);
-      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
       ctx.quadraticCurveTo(x, y, x + r, y);
       ctx.closePath();
     }

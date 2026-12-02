@@ -282,6 +282,7 @@
           this.score = 0;
           this.energy = 100;
           this.shields = this.maxShields;
+          this.track.reset();
           this.player.reset();
           this.obstacles.reset();
           break;
@@ -296,6 +297,7 @@
           this.energy = 100;
           this.shields = this.maxShields;
           this.scrollSpeed = this.currentLevel.baseSpeed * 0.35;
+          this.track.reset();
           this.player.reset();
           this.obstacles.reset();
           this.audio.playCue('toggle');
