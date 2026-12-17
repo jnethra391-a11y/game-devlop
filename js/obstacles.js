@@ -160,6 +160,11 @@
           levelConfig.dangerousRoutesConfig &&
           levelConfig.dangerousRoutesConfig.enabled
       );
+      this.dangerousRoutesEasy = Boolean(
+        levelConfig &&
+          levelConfig.dangerousRoutesConfig &&
+          levelConfig.dangerousRoutesConfig.easyMode
+      );
       this.limitedRecovery = Boolean(
         levelConfig &&
           levelConfig.survivalConfig &&
@@ -351,7 +356,7 @@
         // Timed pulsing trap zones alternate fairly between armed and cool phases
         if (item.kind === 'trap_zone' && item.pulsing) {
           const cycle = ((this._animClock + item.pulsePhase) % item.pulsePeriod) / item.pulsePeriod;
-          item.active = cycle < 0.6;
+          item.active = cycle < (this.dangerousRoutesEasy ? 0.42 : 0.6);
         }
 
         if (item.trackAligned) {
@@ -664,30 +669,44 @@
         if (dangerBranch === 'left' || dangerBranch === 'right') {
           const safeBranch = dangerBranch === 'left' ? 'right' : 'left';
           const effectiveMoveSpeed =
-            this.config.movingSpeed * (1 + 0.55 * this.difficultyRamp);
+            this.config.movingSpeed * (1 + 0.18 * this.difficultyRamp);
           const side = this._nextRand() < 0.5 ? -1 : 1;
+          const spawnRepair =
+            this.config.repairWaveInterval > 0 &&
+            this._waveIndex % this.config.repairWaveInterval === 0;
 
-          // Dangerous branch: high-speed moving patrol + heavy barricade gauntlet
+          if (this._waveIndex % 3 === 2) {
+            // Breather reward wave reducing obstacle quantity across Level 3 splits
+            this._spawnBranchPattern(worldS, safeBranch, 'reward-convoy', spawnRepair ? 'repair' : 'boost');
+            this._spawnBranchPattern(worldS + 20, dangerBranch, 'reward-convoy', 'coin');
+            return;
+          }
+
+          // Dangerous branch: single slower moving patrol + coin pickup
           this.addObstacle({
             kind: 'moving',
             branch: dangerBranch,
             worldS,
             laneOffset: 0,
-            moveRange: 56,
-            moveSpeed: (effectiveMoveSpeed / 40) * 1.25,
+            moveRange: 48,
+            moveSpeed: (effectiveMoveSpeed / 40) * 1.0,
             phase: this._nextRand() * Math.PI * 2,
           });
           this.addObstacle({
-            kind: 'roadblock',
+            kind: 'coin',
             branch: dangerBranch,
-            worldS: worldS + 95,
-            laneOffset: -side * 28,
+            worldS: worldS + 100,
+            laneOffset: -side * 36,
           });
 
-          // Optimal branch: tactical dodge / moving drone + optional boost pickup
+          // Safe branch: light cone/barrier dodge + frequent life/boost pickups
           const safePattern =
-            this._waveIndex % 2 === 0 ? 'moving-sweep' : 'barrier-clear';
-          const safeReward = this._waveIndex % 2 === 0 ? 'boost' : 'coin';
+            this._waveIndex % 2 === 0 ? 'cone-slalom' : 'barrier-clear';
+          const safeReward = spawnRepair
+            ? 'repair'
+            : this._waveIndex % 2 === 0
+              ? 'boost'
+              : 'coin';
           this._spawnBranchPattern(worldS + 18, safeBranch, safePattern, safeReward);
           return;
         }
@@ -799,23 +818,43 @@
         return;
       }
 
-      if (introPhase === 'full' && roll < this.config.movingChance + (this.speedChallengeEnabled ? 0.2 * this.difficultyRamp : 0)) {
+      if (introPhase === 'full' && !this.environmentalEnabled && !this.dangerousRoutesEnabled && this._waveIndex % 3 === 2) {
+        // Breather reward & extra-life wave reducing Level 3 main-road obstacle quantity
+        const spawnRepairMain =
+          this.config.repairWaveInterval > 0 &&
+          this._waveIndex % this.config.repairWaveInterval === 2;
+        this.addObstacle({
+          kind: spawnRepairMain ? 'repair' : 'boost',
+          branch: 'main',
+          worldS,
+          laneOffset: side * 70,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 75,
+          laneOffset: side * 70,
+        });
+        return;
+      }
+
+      if (introPhase === 'full' && roll < this.config.movingChance + (this.speedChallengeEnabled ? 0.08 * this.difficultyRamp : 0)) {
         const dynMoveSpeed =
           this.config.movingSpeed *
-          (1 + (this.speedChallengeEnabled ? 0.55 * this.difficultyRamp : 0));
+          (1 + (this.speedChallengeEnabled ? 0.18 * this.difficultyRamp : 0));
         this.addObstacle({
           kind: 'moving',
           branch: 'main',
           worldS,
           laneOffset: 0,
-          moveRange: 120,
-          moveSpeed: (dynMoveSpeed / 40) * 1.1,
+          moveRange: 105,
+          moveSpeed: (dynMoveSpeed / 40) * 1.0,
           phase: this._nextRand() * Math.PI * 2,
         });
         this.addObstacle({
-          kind: this._waveIndex % 3 === 0 ? 'boost' : 'coin',
+          kind: this._waveIndex % 3 === 0 ? 'repair' : 'boost',
           branch: 'main',
-          worldS: worldS + 90,
+          worldS: worldS + 95,
           laneOffset: side * 110,
         });
       } else if (roll < 0.55) {
@@ -879,6 +918,24 @@
       const cycleIndex = Math.floor(worldS / this.track.cycleLength);
       const blockadeKey = `${cycleIndex}:${slice.sequenceIndex}`;
 
+      // Keep recovery rare only if explicitly requested
+      const allowRepairHere =
+        !this.limitedRecovery ||
+        (this.config.repairWaveInterval > 0 &&
+          this._waveIndex % this.config.repairWaveInterval === 0);
+      const comboPickupKind = allowRepairHere
+        ? this._waveIndex % 2 === 0
+          ? 'repair'
+          : 'boost'
+        : 'coin';
+
+      if (this.dangerousRoutesEasy && this._waveIndex % 3 === 2) {
+        // Gentle reward/recovery breather wave to lower trap & obstacle frequency
+        this._spawnBranchPattern(worldS, safeBranch, 'reward-convoy', 'repair');
+        this._spawnBranchPattern(worldS + 20, dangerBranch, 'reward-convoy', 'boost');
+        return;
+      }
+
       if (mode === 'blocked-vs-open') {
         if (this._lastBlockadeKey !== blockadeKey) {
           this._lastBlockadeKey = blockadeKey;
@@ -892,36 +949,34 @@
             tag: 'BLOCKED',
           });
         } else {
-          this._spawnBranchPattern(worldS, dangerBranch, 'roadblock-pass', 'coin');
+          this._spawnBranchPattern(
+            worldS,
+            dangerBranch,
+            this.dangerousRoutesEasy ? 'cone-slalom' : 'roadblock-pass',
+            'coin'
+          );
         }
         this._spawnBranchPattern(
           worldS + 16,
           safeBranch,
-          this._waveIndex % 2 === 0 ? 'cone-slalom' : 'moving-sweep',
-          this._waveIndex % 2 === 0 ? 'boost' : 'coin'
+          this.dangerousRoutesEasy ? 'cone-slalom' : this._waveIndex % 2 === 0 ? 'cone-slalom' : 'moving-sweep',
+          allowRepairHere && this._waveIndex % 3 === 0 ? 'repair' : 'boost'
         );
         return;
       }
 
-      // Keep recovery rare in survival endurance mode
-      const allowRepairHere =
-        !this.limitedRecovery || this._waveIndex % this.recoveryWaveInterval === 0;
-      const comboPickupKind = allowRepairHere
-        ? this._waveIndex % 2 === 0
-          ? 'repair'
-          : 'boost'
-        : 'coin';
-
       if (mode === 'switch-combo') {
         const grpA = `dr-combo-a-${slice.sequenceIndex}-${this._waveIndex}`;
         const grpB = `dr-combo-b-${slice.sequenceIndex}-${this._waveIndex}`;
+        const swOff = this.dangerousRoutesEasy ? side * 26 : side * 42;
 
         // Switch [A] on safeBranch disarms trap A; Switch [B] on dangerBranch disarms laser B + toggles trap A
         this.addObstacle({
           kind: 'switch',
           branch: safeBranch,
-          worldS: worldS - 60,
-          laneOffset: -side * 42,
+          worldS: worldS - 70,
+          laneOffset: -swOff,
+          radius: this.switchRadius,
           targetGroup: grpA,
           switchAction: 'deactivate',
           tag: 'A',
@@ -929,8 +984,8 @@
         this.addObstacle({
           kind: 'trap_zone',
           branch: safeBranch,
-          worldS: worldS + 95,
-          laneOffset: -side * 40,
+          worldS: worldS + 125,
+          laneOffset: -side * 38,
           active: true,
           switchGroup: grpA,
           tag: 'A',
@@ -938,15 +993,16 @@
         this.addObstacle({
           kind: 'coin',
           branch: safeBranch,
-          worldS: worldS + 155,
-          laneOffset: side * 42,
+          worldS: worldS + 175,
+          laneOffset: side * 38,
         });
 
         this.addObstacle({
           kind: 'switch',
           branch: dangerBranch,
-          worldS: worldS - 55,
-          laneOffset: side * 42,
+          worldS: worldS - 65,
+          laneOffset: swOff,
+          radius: this.switchRadius,
           deactivateGroups: [grpB],
           toggleGroups: [grpA],
           switchAction: 'combo',
@@ -955,7 +1011,7 @@
         this.addObstacle({
           kind: 'laser_gate',
           branch: dangerBranch,
-          worldS: worldS + 95,
+          worldS: worldS + 125,
           laneOffset: 0,
           active: true,
           switchGroup: grpB,
@@ -964,56 +1020,60 @@
         this.addObstacle({
           kind: comboPickupKind,
           branch: dangerBranch,
-          worldS: worldS + 150,
-          laneOffset: side * 40,
+          worldS: worldS + 175,
+          laneOffset: side * 38,
           scoreBonus: 250,
         });
         this.addObstacle({
           kind: 'coin',
           branch: dangerBranch,
-          worldS: worldS + 195,
-          laneOffset: -side * 38,
+          worldS: worldS + 215,
+          laneOffset: -side * 36,
           scoreBonus: 200,
         });
         return;
       }
 
       if (mode === 'mirage-bait') {
-        // Fair decoy bait: shimmering coins at fork entrance guard an offset trap zone + moving drone
+        // Fair decoy bait: shimmering coins at fork entrance guard one clear trap zone
         this.addObstacle({
           kind: 'coin',
           branch: dangerBranch,
-          worldS: worldS - 45,
-          laneOffset: side * 42,
+          worldS: worldS - 50,
+          laneOffset: side * 40,
           bait: true,
         });
         this.addObstacle({
           kind: 'trap_zone',
           branch: dangerBranch,
-          worldS: worldS + 68,
+          worldS: worldS + 90,
           laneOffset: side * 40,
           active: true,
           tag: 'BAIT',
         });
-        this.addObstacle({
-          kind: 'moving',
-          branch: dangerBranch,
-          worldS: worldS + 155,
-          laneOffset: 0,
-          moveRange: 48,
-          moveSpeed: (this.config.movingSpeed / 40) * 1.25,
-          phase: this._nextRand() * Math.PI * 2,
-        });
+        if (!this.dangerousRoutesEasy) {
+          this.addObstacle({
+            kind: 'moving',
+            branch: dangerBranch,
+            worldS: worldS + 165,
+            laneOffset: 0,
+            moveRange: 48,
+            moveSpeed: (this.config.movingSpeed / 40) * 1.25,
+            phase: this._nextRand() * Math.PI * 2,
+          });
+        }
 
-        // Honest alternate branch: single barrier at entry followed by clear boost/coin payoff
+        // Honest alternate branch: open or light cone obstacle + clear payoff
+        if (!this.dangerousRoutesEasy) {
+          this.addObstacle({
+            kind: 'barrier',
+            branch: safeBranch,
+            worldS: worldS - 20,
+            laneOffset: -side * 44,
+          });
+        }
         this.addObstacle({
-          kind: 'barrier',
-          branch: safeBranch,
-          worldS: worldS - 20,
-          laneOffset: -side * 44,
-        });
-        this.addObstacle({
-          kind: 'boost',
+          kind: allowRepairHere && this._waveIndex % 3 === 0 ? 'repair' : 'boost',
           branch: safeBranch,
           worldS: worldS + 90,
           laneOffset: side * 42,
@@ -1033,43 +1093,62 @@
       this.addObstacle({
         kind: 'trap_zone',
         branch: dangerBranch,
-        worldS: worldS + 18,
+        worldS: worldS + 24,
         laneOffset: side * 40,
         active: true,
         pulsing: true,
         pulsePhase: (this._waveIndex % 3) * 0.65,
         tag: 'TRAP',
       });
-      this.addObstacle({
-        kind: 'moving',
-        branch: dangerBranch,
-        worldS: worldS + 118,
-        laneOffset: 0,
-        moveRange: 50,
-        moveSpeed: (this.config.movingSpeed / 40) * 1.25,
-        phase: this._nextRand() * Math.PI * 2,
-      });
+      if (!this.dangerousRoutesEasy) {
+        this.addObstacle({
+          kind: 'moving',
+          branch: dangerBranch,
+          worldS: worldS + 118,
+          laneOffset: 0,
+          moveRange: 50,
+          moveSpeed: (this.config.movingSpeed / 40) * 1.25,
+          phase: this._nextRand() * Math.PI * 2,
+        });
+      }
       this.addObstacle({
         kind: 'coin',
         branch: dangerBranch,
-        worldS: worldS + 40,
+        worldS: worldS + 44,
         laneOffset: -side * 46,
         scoreBonus: 250,
       });
       this.addObstacle({
         kind: allowRepairHere && this._waveIndex % 2 === 0 ? 'repair' : 'boost',
         branch: dangerBranch,
-        worldS: worldS + 175,
+        worldS: worldS + 165,
         laneOffset: -side * 40,
         scoreBonus: 250,
       });
     }
 
     /**
-     * Spawns denser main-road hazards and dual-switch combinations for Level 4.
+     * Spawns main-road hazards, easy switch combos, and recovery waves for Levels 4-6.
      */
     _spawnDangerousRoutesMainWave(worldS, _slice, side, roll) {
-      if (this._waveIndex % 2 === 1) {
+      if (this.dangerousRoutesEasy && this._waveIndex % 3 === 2) {
+        const lane = side * 60;
+        this.addObstacle({
+          kind: 'repair',
+          branch: 'main',
+          worldS,
+          laneOffset: lane,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 75,
+          laneOffset: lane,
+        });
+        return;
+      }
+
+      if (this._waveIndex % 3 === 1) {
         // Multi-hazard switch combo: Flip switches [A] & [B] guarding twin lanes ahead
         const grpL = `dr-main-l-${this._waveIndex}`;
         const grpR = `dr-main-r-${this._waveIndex}`;
@@ -1078,8 +1157,9 @@
         this.addObstacle({
           kind: 'switch',
           branch: 'main',
-          worldS: worldS - 52,
-          laneOffset: side * 90,
+          worldS: worldS - 65,
+          laneOffset: side * (this.dangerousRoutesEasy ? 52 : 90),
+          radius: this.switchRadius,
           toggleGroups: [grpL, grpR],
           switchAction: 'toggle',
           tag: 'A/B',
@@ -1087,7 +1167,7 @@
         this.addObstacle({
           kind: 'trap_zone',
           branch: 'main',
-          worldS: worldS + 92,
+          worldS: worldS + 125,
           laneOffset: -92,
           active: leftBlockedFirst,
           switchGroup: grpL,
@@ -1096,7 +1176,7 @@
         this.addObstacle({
           kind: 'laser_gate',
           branch: 'main',
-          worldS: worldS + 92,
+          worldS: worldS + 125,
           laneOffset: 92,
           width: 132,
           active: !leftBlockedFirst,
@@ -1106,58 +1186,40 @@
         this.addObstacle({
           kind: 'coin',
           branch: 'main',
-          worldS: worldS + 150,
+          worldS: worldS + 175,
           laneOffset: leftBlockedFirst ? 92 : -92,
         });
         return;
       }
 
-      if (roll < 0.5) {
-        // High-density moving patrol + offset barrier
+      if (roll < 0.48) {
         this.addObstacle({
           kind: 'moving',
           branch: 'main',
           worldS,
           laneOffset: 0,
-          moveRange: 118,
-          moveSpeed: (this.config.movingSpeed / 40) * 1.15,
+          moveRange: this.dangerousRoutesEasy ? 95 : 118,
+          moveSpeed: (this.config.movingSpeed / 40) * (this.dangerousRoutesEasy ? 0.9 : 1.15),
           phase: this._nextRand() * Math.PI * 2,
         });
         this.addObstacle({
-          kind: 'cone',
+          kind: this._waveIndex % 3 === 0 ? 'repair' : 'boost',
           branch: 'main',
-          worldS: worldS + 95,
-          laneOffset: side * 120,
-        });
-        this.addObstacle({
-          kind: this._waveIndex % 3 === 0 ? 'boost' : 'coin',
-          branch: 'main',
-          worldS: worldS + 45,
-          laneOffset: -side * 100,
+          worldS: worldS + 85,
+          laneOffset: -side * 95,
         });
       } else {
-        // Dual staggered barriers leaving clear S-chicane path
         this.addObstacle({
           kind: 'barrier',
           branch: 'main',
           worldS,
-          laneOffset: -96,
-        });
-        this.addObstacle({
-          kind: 'trap_zone',
-          branch: 'main',
-          worldS: worldS + 85,
-          laneOffset: 96,
-          active: true,
-          pulsing: true,
-          pulsePhase: 0.4,
-          tag: 'TRAP',
+          laneOffset: -90,
         });
         this.addObstacle({
           kind: 'coin',
           branch: 'main',
-          worldS: worldS + 85,
-          laneOffset: -96,
+          worldS: worldS + 65,
+          laneOffset: 90,
         });
       }
     }
@@ -1651,13 +1713,20 @@
       }
 
       ctx.strokeStyle = '#ff2a5f';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 3;
       ctx.strokeRect(item.x + 1, item.y + 1, item.width - 2, item.height - 2);
+
+      // High-contrast warning pill so blocked roads stand out early
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(item.x + item.width * 0.5 - 46, item.y - 18, 92, 15);
+      ctx.strokeStyle = '#ff4d6d';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(item.x + item.width * 0.5 - 46, item.y - 18, 92, 15);
 
       ctx.fillStyle = '#fef2f2';
       ctx.font = '900 10px Consolas, ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('⛔ BLOCKED', item.x + item.width * 0.5, item.y - 4);
+      ctx.fillText('⛔ BLOCKED', item.x + item.width * 0.5, item.y - 7);
     }
 
     _drawTrapZone(ctx, item) {
@@ -1665,13 +1734,13 @@
       const pulse = 0.5 + 0.5 * Math.sin(this._animClock * 16 + item.id);
 
       ctx.fillStyle = isArmed
-        ? `rgba(244, 63, 94, ${0.22 + pulse * 0.16})`
+        ? `rgba(244, 63, 94, ${0.32 + pulse * 0.22})`
         : 'rgba(15, 23, 42, 0.55)';
       this._roundRect(ctx, item.x, item.y, item.width, item.height, 8);
       ctx.fill();
 
-      ctx.strokeStyle = isArmed ? '#ff2a5f' : 'rgba(56, 189, 248, 0.45)';
-      ctx.lineWidth = isArmed ? 2.5 : 1.5;
+      ctx.strokeStyle = isArmed ? '#fb7185' : 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = isArmed ? 3 : 1.5;
       if (!isArmed) {
         ctx.setLineDash([5, 5]);
       }
@@ -1680,9 +1749,9 @@
 
       // Interior electric hazard diagonal cross
       ctx.strokeStyle = isArmed
-        ? `rgba(255, 183, 3, ${0.45 + pulse * 0.45})`
+        ? `rgba(255, 183, 3, ${0.55 + pulse * 0.45})`
         : 'rgba(148, 163, 184, 0.25)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(item.x + 8, item.y + 8);
       ctx.lineTo(item.x + item.width - 8, item.y + item.height - 8);
@@ -1690,11 +1759,15 @@
       ctx.lineTo(item.x + 8, item.y + item.height - 8);
       ctx.stroke();
 
-      ctx.fillStyle = isArmed ? '#fecdd3' : '#22c55e';
-      ctx.font = '800 9px Consolas, ui-monospace, monospace';
-      ctx.textAlign = 'center';
+      // High-contrast label pill
       const tagPart = item.tag ? ` [${item.tag}]` : '';
       const label = isArmed ? `⚡ TRAP${tagPart}` : `SAFE${tagPart}`;
+      ctx.fillStyle = isArmed ? 'rgba(69, 10, 24, 0.88)' : 'rgba(9, 14, 26, 0.82)';
+      ctx.fillRect(item.x + 4, item.y + item.height * 0.5 - 8, item.width - 8, 16);
+
+      ctx.fillStyle = isArmed ? '#ffe4e6' : '#4ade80';
+      ctx.font = '900 9px Consolas, ui-monospace, monospace';
+      ctx.textAlign = 'center';
       ctx.fillText(label, item.x + item.width * 0.5, item.y + item.height * 0.5 + 3);
     }
 
