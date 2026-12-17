@@ -110,6 +110,14 @@
     }
 
     /**
+     * Configures temporary post-collision invincibility duration in seconds.
+     * @param {number} seconds
+     */
+    setInvulnerabilityDuration(seconds) {
+      this.invulnerabilityDuration = Math.max(0.4, Number(seconds) || 1.4);
+    }
+
+    /**
      * Returns whether temporary post-damage invulnerability is active.
      * @returns {boolean}
      */
@@ -180,13 +188,21 @@
 
       const carCenterY = this.y + this.height * 0.5;
       const splitCtx = this.track.getSplitContext(carCenterY);
+      const forgivingGap =
+        (this.track.level &&
+          this.track.level.trackConfig &&
+          this.track.level.trackConfig.forgivingHalfGap) ||
+        2;
 
-      if (this.routeLocked || splitCtx.isSplit) {
+      if (this.routeLocked || splitCtx.slice.halfGap >= forgivingGap) {
         this.blockedSwitchTimer = 0.35;
         return false;
       }
 
       this.selectedRoute = route;
+      if (splitCtx.isSplit) {
+        this.activeBranch = route;
+      }
       this._routeGlideActive = true;
       return true;
     }
@@ -261,14 +277,21 @@
       const carCenterY = this.y + this.height * 0.5;
       const splitCtx = this.track.getSplitContext(carCenterY);
       const probeSlice = splitCtx.slice;
+      const forgivingGap =
+        (this.track.level &&
+          this.track.level.trackConfig &&
+          this.track.level.trackConfig.forgivingHalfGap) ||
+        2;
 
       // Detect and lock/unlock branch as decision point and merge pass
-      if (splitCtx.isSplit) {
+      if (splitCtx.isSplit && probeSlice.halfGap >= forgivingGap) {
         if (!this.routeLocked) {
           this.routeLocked = true;
           this.activeBranch = this.selectedRoute;
           this._routeGlideActive = false;
         }
+      } else if (splitCtx.isSplit) {
+        this.activeBranch = this.selectedRoute;
       } else {
         if (this.routeLocked) {
           this.routeLocked = false;

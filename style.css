@@ -137,6 +137,30 @@ body {
   color: #22c55e;
 }
 
+.hud-health-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-hearts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: clamp(0.84rem, 1.3vw, 0.96rem);
+  line-height: 1;
+}
+
+.hud-heart {
+  color: rgba(148, 163, 184, 0.42);
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.hud-heart.is-filled {
+  color: #ff4d6d;
+  text-shadow: 0 0 8px rgba(255, 77, 109, 0.55);
+}
+
 .hud-cell--resource {
   width: 128px;
 }

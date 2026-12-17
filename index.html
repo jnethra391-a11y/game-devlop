@@ -77,8 +77,11 @@
           </div>
 
           <div id="hud-health-cell" class="hud-cell hud-cell--shields">
-            <span class="hud-label">HEALTH</span>
-            <span id="hud-shields" class="hud-value hud-value--green" aria-label="Player health remaining">3 / 3</span>
+            <span class="hud-label">LIVES</span>
+            <div class="hud-health-row">
+              <span id="hud-hearts" class="hud-hearts" aria-hidden="true">♥♥♥</span>
+              <span id="hud-shields" class="hud-value hud-value--green" aria-label="Player health remaining">3 / 3</span>
+            </div>
           </div>
 
           <div class="hud-actions">
@@ -404,7 +407,7 @@
 
               <div class="overlay-actions">
                 <button id="retry-btn" class="btn-primary" type="button">
-                  RETRY
+                  RESTART LEVEL
                 </button>
                 <button id="go-levels-btn" class="btn-secondary" type="button">
                   LEVEL SELECT

@@ -34,6 +34,7 @@
         energyValue: elements.energyValue || null,
         energyCell: elements.energyCell || null,
         shields: elements.shields || null,
+        hearts: elements.hearts || null,
         healthCell: elements.healthCell || null,
         multiplier: elements.multiplier || null,
         multiplierCell: elements.multiplierCell || null,
@@ -200,11 +201,25 @@
       const health = Math.max(0, state.shields ?? 3);
       const maxHealth = Math.max(1, state.maxShields ?? 3);
       const shieldsText = `${health} / ${maxHealth}`;
-      if (this.els.shields && this._cache.shields !== shieldsText) {
-        this.els.shields.textContent = shieldsText;
-        this.els.shields.classList.toggle('hud-value--green', health === maxHealth);
-        this.els.shields.classList.toggle('hud-value--amber', health > 1 && health < maxHealth);
-        this.els.shields.classList.toggle('hud-value--coral', health <= 1);
+      if (this._cache.shields !== shieldsText) {
+        if (this.els.shields) {
+          this.els.shields.textContent = shieldsText;
+          this.els.shields.classList.toggle('hud-value--green', health === maxHealth);
+          this.els.shields.classList.toggle('hud-value--amber', health > 1 && health < maxHealth);
+          this.els.shields.classList.toggle('hud-value--coral', health <= 1);
+        }
+        if (this.els.hearts) {
+          let heartsHtml = '';
+          for (let h = 0; h < maxHealth; h += 1) {
+            heartsHtml +=
+              h < health
+                ? '<span class="hud-heart is-filled">♥</span>'
+                : '<span class="hud-heart">♡</span>';
+          }
+          this.els.hearts.innerHTML = heartsHtml;
+          this.els.hearts.dataset.filled = String(health);
+          this.els.hearts.dataset.max = String(maxHealth);
+        }
         this._cache.shields = shieldsText;
       }
 

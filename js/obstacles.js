@@ -142,6 +142,14 @@
           levelConfig.environmentalConfig &&
           levelConfig.environmentalConfig.enabled
       );
+      this.switchRadius = Math.max(
+        15,
+        Number(
+          levelConfig &&
+            levelConfig.environmentalConfig &&
+            levelConfig.environmentalConfig.switchRadius
+        ) || ITEM_SPECS.switch.radius
+      );
       this.speedChallengeEnabled = Boolean(
         levelConfig &&
           levelConfig.speedChallengeConfig &&
@@ -170,7 +178,9 @@
         isGuidedIntro: Boolean(cfg.isGuidedIntro),
         safeDistanceMeters: Number(cfg.safeDistanceMeters) || 0,
         introConesDistanceMeters: Number(cfg.introConesDistanceMeters) || 0,
-        spawnSpacing: Math.max(190, Number(cfg.spawnSpacing) || 330),
+        spawnSpacing: Math.max(170, Number(cfg.spawnSpacing) || 330),
+        postSplitSafeDistance: Math.max(0, Number(cfg.postSplitSafeDistance) || 0),
+        repairWaveInterval: Math.max(0, Number(cfg.repairWaveInterval) || 0),
         movingSpeed: Math.max(40, Number(cfg.movingSpeed) || 95),
         movingChance: Math.max(0, Math.min(0.8, Number(cfg.movingChance) || 0.2)),
         heavyHazardChance: Math.max(
@@ -416,6 +426,20 @@
       const introPhase = this._getIntroPhase(aheadMeters);
 
       if (slice.halfGap >= 18) {
+        // Avoid placing unavoidable obstacles immediately after split entrances when configured
+        if (this.config.postSplitSafeDistance > 0) {
+          const distFromSplit = slice.cycleS - slice.segment.splitStartS;
+          if (distFromSplit >= 0 && distFromSplit < this.config.postSplitSafeDistance) {
+            this._spawnBranchPattern(worldS, 'left', 'reward-convoy', 'coin');
+            this._spawnBranchPattern(
+              worldS + 16,
+              'right',
+              'reward-convoy',
+              this._waveIndex % 2 === 0 ? 'boost' : 'coin'
+            );
+            return;
+          }
+        }
         this._spawnSplitWave(worldS, slice, introPhase);
       } else {
         this._spawnMainWave(worldS, slice, introPhase);
@@ -583,40 +607,52 @@
       }
 
       if (this.environmentalEnabled) {
-        // Level 2: distinct environmental risks per route (Laser/Switch vs Heavy Blockade + Energy)
+        // Level 2 beginner-friendly environmental split:
+        // Wide easy switches disarm laser gates with generous reaction spacing,
+        // lighter obstacles on the alternate branch, and regular life recovery pickups.
         const laserBranch = highRewardLeft ? 'left' : 'right';
-        const blockadeBranch = highRewardLeft ? 'right' : 'left';
+        const altBranch = highRewardLeft ? 'right' : 'left';
         const groupId = `gate-seq-${slice.sequenceIndex}-w-${this._waveIndex}`;
-        const switchLane = (this._waveIndex % 2 === 0 ? -1 : 1) * 46;
+        const switchLane = (this._waveIndex % 2 === 0 ? -1 : 1) * 28;
+        const spawnRepairOnAlt =
+          this.config.repairWaveInterval > 0 &&
+          this._waveIndex % this.config.repairWaveInterval === 0;
 
-        // Environmental Switch Pad ahead of an armed Laser Gate on laserBranch
+        if (this._waveIndex % 3 !== 2) {
+          this.addObstacle({
+            kind: 'switch',
+            branch: laserBranch,
+            worldS: worldS - 75,
+            laneOffset: switchLane,
+            radius: this.switchRadius,
+            targetGroup: groupId,
+            switchAction: 'deactivate',
+          });
+          this.addObstacle({
+            kind: 'laser_gate',
+            branch: laserBranch,
+            worldS: worldS + 145,
+            laneOffset: 0,
+            active: true,
+            switchGroup: groupId,
+          });
+        }
         this.addObstacle({
-          kind: 'switch',
+          kind: spawnRepairOnAlt ? 'repair' : 'coin',
           branch: laserBranch,
-          worldS: worldS - 55,
-          laneOffset: switchLane,
-          targetGroup: groupId,
-          switchAction: 'deactivate',
-        });
-        this.addObstacle({
-          kind: 'laser_gate',
-          branch: laserBranch,
-          worldS: worldS + 115,
-          laneOffset: 0,
-          active: true,
-          switchGroup: groupId,
-        });
-        this.addObstacle({
-          kind: 'coin',
-          branch: laserBranch,
-          worldS: worldS + 165,
+          worldS: worldS + 195,
           laneOffset: switchLane,
         });
 
-        // Alternate branch: Heavy physical obstacle / moving patrol + scarce Boost Energy
+        // Lighter physical pattern or recovery convoy on alternate branch
         const altPattern =
-          this._waveIndex % 2 === 0 ? 'moving-sweep' : 'roadblock-pass';
-        this._spawnBranchPattern(worldS + 20, blockadeBranch, altPattern, 'boost');
+          this._waveIndex % 3 === 2
+            ? 'reward-convoy'
+            : this._waveIndex % 2 === 0
+              ? 'cone-slalom'
+              : 'barrier-clear';
+        const altReward = spawnRepairOnAlt ? 'repair' : 'boost';
+        this._spawnBranchPattern(worldS + 28, altBranch, altPattern, altReward);
         return;
       }
 
@@ -703,15 +739,19 @@
         return;
       }
 
-      if (this.environmentalEnabled && this._waveIndex % 2 === 1) {
-        // Strategic main-road toggle switch: flips left vs right gates ahead
+      if (this.environmentalEnabled && this._waveIndex % 3 === 1) {
+        // Wide strategic main-road toggle switch: flips left vs right gates ahead
         const grpA = `main-gate-a-${this._waveIndex}`;
         const grpB = `main-gate-b-${this._waveIndex}`;
+        const spawnRepairMain =
+          this.config.repairWaveInterval > 0 &&
+          this._waveIndex % this.config.repairWaveInterval === 1;
         this.addObstacle({
           kind: 'switch',
           branch: 'main',
-          worldS: worldS - 50,
-          laneOffset: side * 85,
+          worldS: worldS - 70,
+          laneOffset: side * 52,
+          radius: this.switchRadius,
           targetGroup: grpA,
           alternateGroup: grpB,
           switchAction: 'toggle',
@@ -719,7 +759,7 @@
         this.addObstacle({
           kind: 'laser_gate',
           branch: 'main',
-          worldS: worldS + 115,
+          worldS: worldS + 145,
           laneOffset: -95,
           active: true,
           switchGroup: grpA,
@@ -727,10 +767,34 @@
         this.addObstacle({
           kind: 'laser_gate',
           branch: 'main',
-          worldS: worldS + 115,
+          worldS: worldS + 145,
           laneOffset: 95,
           active: false,
           switchGroup: grpB,
+        });
+        this.addObstacle({
+          kind: spawnRepairMain ? 'repair' : 'boost',
+          branch: 'main',
+          worldS: worldS + 205,
+          laneOffset: 95,
+        });
+        return;
+      }
+
+      if (this.environmentalEnabled && this._waveIndex % 3 === 2) {
+        // Open breather / recovery wave on Level 2 main road (maintains ~30% obstacle reduction)
+        const lane = side * 65;
+        this.addObstacle({
+          kind: this.config.repairWaveInterval > 0 && this._waveIndex % 2 === 0 ? 'repair' : 'boost',
+          branch: 'main',
+          worldS,
+          laneOffset: lane,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 75,
+          laneOffset: lane,
         });
         return;
       }
@@ -1471,10 +1535,20 @@
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
-      // Repair plus cross
-      ctx.fillStyle = '#dcfce7';
-      ctx.fillRect(-3, -8, 6, 16);
-      ctx.fillRect(-8, -3, 16, 6);
+      // Life heart + recovery cross emblem
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.moveTo(0, 7);
+      ctx.bezierCurveTo(-9, 1, -9, -7, -4, -7);
+      ctx.bezierCurveTo(-1.5, -7, 0, -4.5, 0, -3.2);
+      ctx.bezierCurveTo(0, -4.5, 1.5, -7, 4, -7);
+      ctx.bezierCurveTo(9, -7, 9, 1, 0, 7);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-1.5, -4, 3, 7);
+      ctx.fillRect(-3.5, -2, 7, 3);
     }
 
     _drawLaserGate(ctx, item) {

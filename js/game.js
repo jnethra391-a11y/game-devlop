@@ -11,6 +11,7 @@
     timeLimit: 60,
     targetDistance: 2000,
     maxHealth: 3,
+    invulnerabilityDuration: 1.4,
     maxEnergy: 100,
     boostDrainRate: 28,
     energyRegenRate: 12,
@@ -432,6 +433,10 @@
           Number(r.targetDistance) || DEFAULT_RULES.targetDistance
         ),
         maxHealth: Math.max(1, Math.round(Number(r.maxHealth) || DEFAULT_RULES.maxHealth)),
+        invulnerabilityDuration: Math.max(
+          0.4,
+          Number(r.invulnerabilityDuration) || DEFAULT_RULES.invulnerabilityDuration
+        ),
         maxEnergy: Math.max(20, Number(r.maxEnergy) || DEFAULT_RULES.maxEnergy),
         boostDrainRate:
           r.boostDrainRate ?? DEFAULT_RULES.boostDrainRate,
@@ -495,6 +500,7 @@
       this._wasRouteLocked = false;
       this.track.reset();
       this.player.setMaxHealth(this.rules.maxHealth);
+      this.player.setInvulnerabilityDuration(this.rules.invulnerabilityDuration);
       this.player.reset();
       this.obstacles.reset();
       this.collision.reset();
@@ -858,10 +864,17 @@
       }
 
       this.track.update(dt, this.scrollSpeed);
+      const trackSteerScale =
+        (this.currentLevel.trackConfig &&
+          this.currentLevel.trackConfig.steerResponsiveness) ||
+        1;
       this.player.update(dt, {
         allowControl: isPlaying,
         speedRatio,
-        steerScale: this.speedChallengeConfig.steerResponsiveness || 1,
+        steerScale: Math.max(
+          this.speedChallengeConfig.steerResponsiveness || 1,
+          trackSteerScale
+        ),
       });
       this.obstacles.update(dt, this.scrollSpeed, {
         spawnActive: isPlaying,
@@ -981,6 +994,10 @@
               toggleGroups: p.toggleGroups,
             }
           );
+          const swEnergy = Number(this.environmentalConfig.switchEnergyBonus) || 0;
+          if (swEnergy > 0) {
+            this.energy = Math.min(this.maxEnergy, this.energy + swEnergy);
+          }
           this._emitParticles(p.x, p.y, '#38bdf8', 20);
           for (let j = 0; j < result.affectedItems.length; j += 1) {
             const gate = result.affectedItems[j];
@@ -1018,7 +1035,7 @@
           this._spawnPopup(
             p.x,
             p.y - 12,
-            healed > 0 ? 'REPAIR +1' : 'SHIELD MAX',
+            healed > 0 ? '+1 LIFE ♥' : 'LIVES MAX',
             '#22c55e'
           );
           this.audio.playCue('repair');

@@ -94,6 +94,7 @@
       energyValue: document.getElementById('hud-energy-value'),
       energyCell: document.getElementById('hud-energy-cell'),
       shields: document.getElementById('hud-shields'),
+      hearts: document.getElementById('hud-hearts'),
       healthCell: document.getElementById('hud-health-cell'),
       statusPill: document.getElementById('status-pill'),
       routeLeftBtn: ui.routeLeftBtn,
