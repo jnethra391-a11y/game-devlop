@@ -24,6 +24,21 @@
       damage: 1,
       color: '#ff6b35',
     },
+    wooden_barrier: {
+      category: 'hazard',
+      shape: 'rect',
+      width: 74,
+      height: 22,
+      damage: 1,
+      color: '#b45309',
+    },
+    forest_stump: {
+      category: 'hazard',
+      shape: 'circle',
+      radius: 15,
+      damage: 1,
+      color: '#78350f',
+    },
     cone: {
       category: 'hazard',
       shape: 'circle',
@@ -177,6 +192,16 @@
             levelConfig.survivalConfig &&
             levelConfig.survivalConfig.recoveryWaveInterval
         ) || 7
+      );
+      this.forestEnabled = Boolean(
+        levelConfig &&
+          levelConfig.forestConfig &&
+          levelConfig.forestConfig.enabled
+      );
+      this.finaleEnabled = Boolean(
+        levelConfig &&
+          levelConfig.finaleConfig &&
+          levelConfig.finaleConfig.enabled
       );
       this.difficultyRamp = 0;
       this.config = {
@@ -347,7 +372,7 @@
           continue;
         }
 
-        if (item.kind === 'moving' && item.moveRange > 0) {
+        if (item.moveRange > 0) {
           item.phase += dt * item.moveSpeed;
           item.laneOffset =
             item.baseLaneOffset + Math.sin(item.phase) * item.moveRange;
@@ -606,6 +631,16 @@
         return;
       }
 
+      if (this.forestEnabled) {
+        this._spawnForestSplitWave(worldS, slice);
+        return;
+      }
+
+      if (this.finaleEnabled) {
+        this._spawnFinaleSplitWave(worldS, slice);
+        return;
+      }
+
       if (this.dangerousRoutesEnabled) {
         this._spawnDangerousRoutesSplitWave(worldS, slice);
         return;
@@ -752,6 +787,16 @@
 
       const roll = this._nextRand();
       const side = roll < 0.5 ? -1 : 1;
+
+      if (this.forestEnabled) {
+        this._spawnForestMainWave(worldS, slice, side);
+        return;
+      }
+
+      if (this.finaleEnabled) {
+        this._spawnFinaleMainWave(worldS, slice, side);
+        return;
+      }
 
       if (this.dangerousRoutesEnabled) {
         this._spawnDangerousRoutesMainWave(worldS, slice, side, roll);
@@ -904,6 +949,274 @@
      * Spawns Level 4 split patterns: blocked routes, switch combos, mirage bait,
      * and asymmetrical Risk vs Reward branches.
      */
+    _spawnForestSplitWave(worldS, slice) {
+      const highLeft = (slice.sequenceIndex + this._waveIndex) % 2 === 0;
+      const movingBranch = highLeft ? 'left' : 'right';
+      const trailBranch = highLeft ? 'right' : 'left';
+      const laneSide = this._waveIndex % 2 === 0 ? -1 : 1;
+      const spawnHeart =
+        this.config.repairWaveInterval > 0 &&
+        this._waveIndex % this.config.repairWaveInterval === 0;
+
+      if (this._waveIndex % 3 === 2) {
+        this._spawnBranchPattern(worldS, 'left', 'reward-convoy', spawnHeart ? 'repair' : 'coin');
+        this._spawnBranchPattern(worldS + 24, 'right', 'reward-convoy', spawnHeart ? 'coin' : 'boost');
+        return;
+      }
+
+      this.addObstacle({
+        kind: 'wooden_barrier',
+        branch: movingBranch,
+        worldS,
+        laneOffset: 0,
+        baseLaneOffset: 0,
+        moveRange: 30,
+        moveSpeed: 0.9,
+        phase: (slice.sequenceIndex + this._waveIndex) * 0.7,
+      });
+      this.addObstacle({
+        kind: spawnHeart ? 'repair' : 'coin',
+        branch: movingBranch,
+        worldS: worldS + 96,
+        laneOffset: -laneSide * 44,
+      });
+
+      this.addObstacle({
+        kind: 'forest_stump',
+        branch: trailBranch,
+        worldS: worldS + 22,
+        laneOffset: laneSide * 46,
+      });
+      this.addObstacle({
+        kind: 'coin',
+        branch: trailBranch,
+        worldS: worldS + 22,
+        laneOffset: -laneSide * 46,
+      });
+      this.addObstacle({
+        kind: spawnHeart ? 'repair' : 'boost',
+        branch: trailBranch,
+        worldS: worldS + 102,
+        laneOffset: -laneSide * 46,
+      });
+    }
+
+    _spawnForestMainWave(worldS, _slice, side) {
+      const spawnHeart =
+        this.config.repairWaveInterval > 0 &&
+        this._waveIndex % this.config.repairWaveInterval === 0;
+
+      if (this._waveIndex % 3 === 2) {
+        this.addObstacle({
+          kind: spawnHeart ? 'repair' : 'boost',
+          branch: 'main',
+          worldS,
+          laneOffset: side * 56,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 78,
+          laneOffset: side * 56,
+        });
+        return;
+      }
+
+      if (this._waveIndex % 2 === 0) {
+        this.addObstacle({
+          kind: 'wooden_barrier',
+          branch: 'main',
+          worldS,
+          laneOffset: side * 24,
+          baseLaneOffset: side * 24,
+          moveRange: 48,
+          moveSpeed: 0.85,
+          phase: this._waveIndex * 0.8,
+        });
+        this.addObstacle({
+          kind: spawnHeart ? 'repair' : 'coin',
+          branch: 'main',
+          worldS: worldS + 96,
+          laneOffset: -side * 72,
+        });
+      } else {
+        this.addObstacle({
+          kind: 'forest_stump',
+          branch: 'main',
+          worldS,
+          laneOffset: side * 72,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 16,
+          laneOffset: -side * 68,
+        });
+        this.addObstacle({
+          kind: 'boost',
+          branch: 'main',
+          worldS: worldS + 92,
+          laneOffset: -side * 68,
+        });
+      }
+    }
+
+    _spawnFinaleSplitWave(worldS, slice) {
+      const switchLeft = (slice.sequenceIndex + this._waveIndex) % 2 === 0;
+      const switchBranch = switchLeft ? 'left' : 'right';
+      const altBranch = switchLeft ? 'right' : 'left';
+      const side = this._waveIndex % 2 === 0 ? -1 : 1;
+      const spawnHeart =
+        this.config.repairWaveInterval > 0 &&
+        this._waveIndex % this.config.repairWaveInterval === 0;
+
+      if (this._waveIndex % 3 === 2) {
+        this._spawnBranchPattern(worldS, 'left', 'reward-convoy', 'repair');
+        this._spawnBranchPattern(worldS + 24, 'right', 'reward-convoy', 'boost');
+        return;
+      }
+
+      const grp = `finale-seq-${slice.sequenceIndex}-w-${this._waveIndex}`;
+      this.addObstacle({
+        kind: 'switch',
+        branch: switchBranch,
+        worldS: worldS - 72,
+        laneOffset: side * 24,
+        radius: this.switchRadius,
+        targetGroup: grp,
+        switchAction: 'deactivate',
+      });
+      this.addObstacle({
+        kind: 'laser_gate',
+        branch: switchBranch,
+        worldS: worldS + 140,
+        laneOffset: 0,
+        active: true,
+        switchGroup: grp,
+      });
+      this.addObstacle({
+        kind: spawnHeart ? 'repair' : 'coin',
+        branch: switchBranch,
+        worldS: worldS + 195,
+        laneOffset: side * 24,
+      });
+
+      const altKind =
+        this._waveIndex % 3 === 0 ? 'cone-slalom' : 'barrier-clear';
+      if (this._waveIndex % 2 === 0) {
+        this.addObstacle({
+          kind: 'wooden_barrier',
+          branch: altBranch,
+          worldS,
+          laneOffset: side * 34,
+          baseLaneOffset: side * 34,
+          moveRange: 22,
+          moveSpeed: 0.85,
+          phase: this._waveIndex * 0.6,
+        });
+        this.addObstacle({
+          kind: spawnHeart ? 'repair' : 'boost',
+          branch: altBranch,
+          worldS: worldS + 78,
+          laneOffset: -side * 46,
+        });
+      } else {
+        this._spawnBranchPattern(worldS + 20, altBranch, altKind, spawnHeart ? 'repair' : 'boost');
+      }
+    }
+
+    _spawnFinaleMainWave(worldS, _slice, side) {
+      const spawnHeart =
+        this.config.repairWaveInterval > 0 &&
+        this._waveIndex % this.config.repairWaveInterval === 0;
+
+      if (this._waveIndex % 3 === 1) {
+        const grpA = `finale-main-a-${this._waveIndex}`;
+        const grpB = `finale-main-b-${this._waveIndex}`;
+        this.addObstacle({
+          kind: 'switch',
+          branch: 'main',
+          worldS: worldS - 72,
+          laneOffset: side * 46,
+          radius: this.switchRadius,
+          targetGroup: grpA,
+          alternateGroup: grpB,
+          switchAction: 'toggle',
+        });
+        this.addObstacle({
+          kind: 'laser_gate',
+          branch: 'main',
+          worldS: worldS + 145,
+          laneOffset: -95,
+          active: true,
+          switchGroup: grpA,
+        });
+        this.addObstacle({
+          kind: 'laser_gate',
+          branch: 'main',
+          worldS: worldS + 145,
+          laneOffset: 95,
+          active: false,
+          switchGroup: grpB,
+        });
+        this.addObstacle({
+          kind: spawnHeart ? 'repair' : 'boost',
+          branch: 'main',
+          worldS: worldS + 200,
+          laneOffset: 95,
+        });
+        return;
+      }
+
+      if (this._waveIndex % 3 === 2) {
+        this.addObstacle({
+          kind: 'repair',
+          branch: 'main',
+          worldS,
+          laneOffset: -side * 60,
+        });
+        this.addObstacle({
+          kind: 'boost',
+          branch: 'main',
+          worldS: worldS + 68,
+          laneOffset: side * 60,
+        });
+        this.addObstacle({
+          kind: 'coin',
+          branch: 'main',
+          worldS: worldS + 130,
+          laneOffset: side * 60,
+        });
+        return;
+      }
+
+      if (this._waveIndex % 2 === 0) {
+        this.addObstacle({
+          kind: 'moving',
+          branch: 'main',
+          worldS,
+          laneOffset: 0,
+          baseLaneOffset: 0,
+          moveRange: 72,
+          moveSpeed: (this.config.movingSpeed || 68) / 52,
+          phase: this._waveIndex * 0.9,
+        });
+      } else {
+        this.addObstacle({
+          kind: 'barrier',
+          branch: 'main',
+          worldS,
+          laneOffset: side * 70,
+        });
+      }
+      this.addObstacle({
+        kind: spawnHeart ? 'repair' : 'coin',
+        branch: 'main',
+        worldS: worldS + 90,
+        laneOffset: -side * 76,
+      });
+    }
+
     _spawnDangerousRoutesSplitWave(worldS, slice) {
       const dangerBranch =
         typeof this.track.getDangerBranchAtWorldS === 'function'
@@ -1412,6 +1725,12 @@
         case 'barrier':
           this._drawBarrier(ctx, item);
           break;
+        case 'wooden_barrier':
+          this._drawWoodenBarrier(ctx, item);
+          break;
+        case 'forest_stump':
+          this._drawForestStump(ctx, item);
+          break;
         case 'cone':
           this._drawCone(ctx, item);
           break;
@@ -1463,6 +1782,54 @@
       ctx.fillStyle = '#ffb703';
       ctx.fillRect(item.x + 2, item.y + 2, 4, item.height - 4);
       ctx.fillRect(item.x + item.width - 6, item.y + 2, 4, item.height - 4);
+    }
+
+    _drawWoodenBarrier(ctx, item) {
+      ctx.fillStyle = '#78350f';
+      this._roundRect(ctx, item.x, item.y, item.width, item.height, 4);
+      ctx.fill();
+
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(item.x + 4, item.y + 4, item.width - 8, item.height - 8);
+
+      ctx.fillStyle = '#fbbf24';
+      for (let sx = item.x + 8; sx < item.x + item.width - 10; sx += 18) {
+        ctx.fillRect(sx, item.y + 5, 8, item.height - 10);
+      }
+
+      if (item.moveRange > 0) {
+        ctx.fillStyle = '#fef3c7';
+        ctx.font = '800 9px Consolas, ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('◀ LOG ▶', item.x + item.width * 0.5, item.y - 4);
+      }
+    }
+
+    _drawForestStump(ctx, item) {
+      ctx.fillStyle = '#451a03';
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, item.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, item.radius - 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, item.radius * 0.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.arc(item.x - item.radius * 0.45, item.y - item.radius * 0.35, 4, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     _drawCone(ctx, item) {

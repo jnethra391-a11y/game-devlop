@@ -228,6 +228,14 @@
         [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((freq, idx) => {
           this._playTone('triangle', freq, freq * 1.03, 0.22, 0.16, idx * 0.08);
         });
+      } else if (type === 'grand_victory') {
+        const melody = [523.25, 659.25, 783.99, 1046.5, 987.77, 1046.5, 1318.51, 1567.98];
+        melody.forEach((freq, idx) => {
+          this._playTone('triangle', freq, freq * 1.02, 0.26, 0.17, idx * 0.09);
+          if (idx >= 3) {
+            this._playTone('sine', freq * 0.5, freq * 0.5, 0.28, 0.1, idx * 0.09);
+          }
+        });
       } else if (type === 'game_over') {
         [392.0, 311.13, 261.63, 174.61].forEach((freq, idx) => {
           this._playTone('sawtooth', freq, freq * 0.92, 0.16, 0.14, idx * 0.11);

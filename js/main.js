@@ -30,9 +30,10 @@
       [GameState.SETTINGS]: document.getElementById('settings-screen'),
       [GameState.READY]: document.getElementById('ready-screen'),
       [GameState.PAUSED]: document.getElementById('pause-screen'),
-      [GameState.LEVEL_COMPLETE]: document.getElementById('level-complete-screen'),
       [GameState.GAME_OVER]: document.getElementById('game-over-screen'),
     };
+    const levelCompleteScreen = document.getElementById('level-complete-screen');
+    const grandVictoryScreen = document.getElementById('grand-victory-screen');
 
     const ui = {
       cabinet: document.getElementById('game-container'),
@@ -65,6 +66,12 @@
       lcDistance: document.getElementById('lc-distance'),
       lcCoins: document.getElementById('lc-coins'),
       nextLevelBtn: document.getElementById('next-level-btn'),
+      gvScreen: grandVictoryScreen,
+      gvFxLayer: document.getElementById('gv-fx-layer'),
+      gvLevels: document.getElementById('gv-levels'),
+      gvScore: document.getElementById('gv-score'),
+      gvCoins: document.getElementById('gv-coins'),
+      gvGrade: document.getElementById('gv-grade'),
       goReason: document.getElementById('go-reason'),
       goScore: document.getElementById('go-score'),
       goTime: document.getElementById('go-time'),
@@ -109,6 +116,79 @@
     const audio = new SplitTrack.AudioManager();
     let settingsReturnState = GameState.MAIN_MENU;
     let resetConfirmArmed = false;
+    let grandCelebrationShown = false;
+
+    const clearGrandCelebrationFx = () => {
+      if (ui.gvFxLayer) {
+        ui.gvFxLayer.innerHTML = '';
+      }
+    };
+
+    const spawnGrandCelebrationFx = () => {
+      if (!ui.gvFxLayer) {
+        return;
+      }
+      clearGrandCelebrationFx();
+      const colors = ['#fbbf24', '#00e5ff', '#f472b6', '#4ade80', '#a78bfa', '#fb7185'];
+      const frag = document.createDocumentFragment();
+
+      // Colorful floating balloons
+      for (let i = 0; i < 12; i += 1) {
+        const b = document.createElement('span');
+        b.className = 'gv-balloon';
+        const size = 24 + (i % 3) * 6;
+        b.style.width = `${size}px`;
+        b.style.height = `${Math.round(size * 1.2)}px`;
+        b.style.left = `${4 + ((i * 8.3) % 92)}%`;
+        b.style.background = colors[i % colors.length];
+        b.style.setProperty('--dur', `${5.2 + (i % 4) * 0.9}s`);
+        b.style.setProperty('--delay', `${(i % 5) * 0.35}s`);
+        b.style.setProperty('--sway', `${(i % 2 === 0 ? 1 : -1) * (12 + (i % 3) * 6)}px`);
+        frag.appendChild(b);
+      }
+
+      // Falling multi-color confetti
+      for (let i = 0; i < 28; i += 1) {
+        const c = document.createElement('span');
+        c.className = 'gv-confetti';
+        c.style.width = `${6 + (i % 3) * 3}px`;
+        c.style.height = `${10 + (i % 2) * 5}px`;
+        c.style.left = `${(i * 3.55) % 98}%`;
+        c.style.background = colors[(i * 2) % colors.length];
+        c.style.setProperty('--dur', `${3.6 + (i % 5) * 0.55}s`);
+        c.style.setProperty('--delay', `${(i % 7) * 0.28}s`);
+        c.style.setProperty('--drift', `${(i % 2 === 0 ? 1 : -1) * (18 + (i % 4) * 8)}px`);
+        frag.appendChild(c);
+      }
+
+      // Sparkling stars & emojis
+      const glyphs = ['⭐', '✨', '🎉', '🏆', '🥳', '⭐'];
+      for (let i = 0; i < 12; i += 1) {
+        const s = document.createElement('span');
+        s.className = 'gv-star';
+        s.textContent = glyphs[i % glyphs.length];
+        s.style.left = `${6 + ((i * 8.1) % 88)}%`;
+        s.style.top = `${8 + ((i * 13.7) % 78)}%`;
+        s.style.setProperty('--dur', `${1.4 + (i % 4) * 0.4}s`);
+        s.style.setProperty('--delay', `${(i % 5) * 0.25}s`);
+        frag.appendChild(s);
+      }
+
+      // Fireworks burst rings
+      for (let i = 0; i < 6; i += 1) {
+        const fw = document.createElement('span');
+        fw.className = 'gv-firework';
+        fw.style.left = `${12 + i * 15}%`;
+        fw.style.top = `${16 + ((i * 23) % 55)}%`;
+        fw.style.color = colors[i % colors.length];
+        fw.style.borderColor = colors[i % colors.length];
+        fw.style.setProperty('--dur', `${1.8 + (i % 3) * 0.4}s`);
+        fw.style.setProperty('--delay', `${i * 0.32}s`);
+        frag.appendChild(fw);
+      }
+
+      ui.gvFxLayer.appendChild(frag);
+    };
 
     const unlockAudioOnGesture = () => {
       audio.unlock();
@@ -255,6 +335,24 @@
         }
       });
 
+      const showGrandVictory =
+        state === GameState.LEVEL_COMPLETE && Boolean(snapshot.isGrandFinale);
+      if (levelCompleteScreen) {
+        levelCompleteScreen.classList.toggle(
+          'is-hidden',
+          state !== GameState.LEVEL_COMPLETE || showGrandVictory
+        );
+      }
+      if (grandVictoryScreen) {
+        grandVictoryScreen.classList.toggle('is-hidden', !showGrandVictory);
+      }
+      if (!showGrandVictory) {
+        clearGrandCelebrationFx();
+      }
+      if (state === GameState.READY || state === GameState.MAIN_MENU || state === GameState.LEVEL_SELECT) {
+        grandCelebrationShown = false;
+      }
+
       // Pause button is only active during PLAYING or PAUSED
       if (ui.pauseBtn) {
         const canPause =
@@ -283,7 +381,7 @@
 
       if (state === GameState.MAIN_MENU) {
         if (ui.menuProgress) {
-          ui.menuProgress.textContent = `SECTORS UNLOCKED: ${(snapshot.highestUnlocked ?? 0) + 1} / ${snapshot.totalLevels ?? 6} · COINS: ${snapshot.totalCoins ?? 0}`;
+          ui.menuProgress.textContent = `SECTORS UNLOCKED: ${(snapshot.highestUnlocked ?? 0) + 1} / ${snapshot.totalLevels ?? 8} · COINS: ${snapshot.totalCoins ?? 0}`;
         }
       } else if (state === GameState.LEVEL_SELECT) {
         renderLevelList(game.levelIndex);
@@ -298,25 +396,47 @@
           ui.readyBriefing.textContent = snapshot.levelBriefing || '';
           ui.readyBriefing.classList.toggle('is-hidden', !snapshot.levelBriefing);
         }
+      } else if (state === GameState.LEVEL_COMPLETE && snapshot.isGrandFinale) {
+        if (ui.gvLevels) {
+          const total = snapshot.totalLevels || 8;
+          ui.gvLevels.textContent = `${Math.max(total, snapshot.completedCount || total)} / ${total}`;
+        }
+        if (ui.gvScore) {
+          ui.gvScore.textContent = String(Math.floor(snapshot.score)).padStart(6, '0');
+        }
+        if (ui.gvCoins) {
+          ui.gvCoins.textContent = String(snapshot.totalCoins ?? snapshot.coins ?? 0);
+        }
+        if (ui.gvGrade) {
+          ui.gvGrade.textContent = snapshot.performanceGrade || 'S';
+        }
+        if (!grandCelebrationShown) {
+          grandCelebrationShown = true;
+          spawnGrandCelebrationFx();
+        }
       } else if (state === GameState.LEVEL_COMPLETE) {
         const isChamp = Boolean(snapshot.isChampionship);
+        const isForest = snapshot.completionTheme === 'forest';
         if (ui.lcCard) {
           ui.lcCard.classList.toggle('overlay-card--championship', isChamp);
+          ui.lcCard.classList.toggle('overlay-card--forest', isForest);
         }
         if (ui.lcBadge) {
           ui.lcBadge.textContent = isChamp
-            ? 'GRAND CHAMPIONSHIP CLEARED'
-            : 'SECTOR CLEARED';
+            ? 'CHAMPIONSHIP CLEARED'
+            : isForest
+              ? 'WOODLAND TRAIL CLEARED'
+              : 'SECTOR CLEARED';
         }
         if (ui.lcHeading) {
           ui.lcHeading.textContent = isChamp
             ? 'CHAMPION CROWNED!'
-            : 'LEVEL COMPLETE';
+            : isForest
+              ? 'FOREST CIRCUIT COMPLETE'
+              : 'LEVEL COMPLETE';
         }
         if (ui.nextLevelBtn) {
-          ui.nextLevelBtn.textContent = isChamp
-            ? 'NEW TOUR (LVL 1)'
-            : 'NEXT LEVEL';
+          ui.nextLevelBtn.textContent = 'NEXT LEVEL';
         }
         if (ui.lcLevel) {
           ui.lcLevel.textContent = snapshot.levelName;
@@ -483,10 +603,18 @@
     });
     bindClick('pause-menu-btn', () => game.transitionTo(GameState.MAIN_MENU));
 
-    // Level Complete actions
+    // Level Complete & Grand Victory actions
     bindClick('next-level-btn', () => game.advanceToNextLevel());
     bindClick('lc-replay-btn', () => game.transitionTo(GameState.READY));
     bindClick('lc-menu-btn', () => game.transitionTo(GameState.MAIN_MENU));
+    bindClick('gv-play-again-btn', () => {
+      grandCelebrationShown = false;
+      game.transitionTo(GameState.READY);
+    });
+    bindClick('gv-menu-btn', () => {
+      grandCelebrationShown = false;
+      game.transitionTo(GameState.MAIN_MENU);
+    });
 
     // Game Over actions
     bindClick('retry-btn', () => game.transitionTo(GameState.READY));

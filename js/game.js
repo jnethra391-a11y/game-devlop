@@ -189,6 +189,14 @@
         (this.currentLevel && this.currentLevel.championshipConfig) || {
           enabled: false,
         };
+      this.forestConfig =
+        (this.currentLevel && this.currentLevel.forestConfig) || {
+          enabled: false,
+        };
+      this.finaleConfig =
+        (this.currentLevel && this.currentLevel.finaleConfig) || {
+          enabled: false,
+        };
       this.victoryActive = false;
       this.victoryTimer = 0;
       this._victoryBurstTimer = 0;
@@ -475,6 +483,14 @@
         (this.currentLevel && this.currentLevel.championshipConfig) || {
           enabled: false,
         };
+      this.forestConfig =
+        (this.currentLevel && this.currentLevel.forestConfig) || {
+          enabled: false,
+        };
+      this.finaleConfig =
+        (this.currentLevel && this.currentLevel.finaleConfig) || {
+          enabled: false,
+        };
       this.victoryActive = false;
       this.victoryTimer = 0;
       this._victoryBurstTimer = 0;
@@ -702,9 +718,11 @@
           }
           this._recordLevelCompletion();
           this.audio.playCue(
-            this.championshipConfig && this.championshipConfig.enabled
-              ? 'victory'
-              : 'level_complete'
+            this.championshipConfig && this.championshipConfig.isGrandFinale
+              ? 'grand_victory'
+              : this.championshipConfig && this.championshipConfig.enabled
+                ? 'victory'
+                : 'level_complete'
           );
           break;
 
@@ -1410,6 +1428,20 @@
         return '';
       }
 
+      if (this.forestConfig && this.forestConfig.enabled) {
+        if (!routeStatus.isSplit && routeStatus.distanceToSplit <= 330) {
+          return '🌲 FOREST SPLIT AHEAD — PICK ◀ LEFT (Q) OR RIGHT (E) ▶!';
+        }
+        return '';
+      }
+
+      if (this.finaleConfig && this.finaleConfig.enabled) {
+        if (!routeStatus.isSplit && routeStatus.distanceToSplit <= 330) {
+          return '🏁 FINALE FORK AHEAD — PICK ◀ LEFT (Q) OR RIGHT (E) ▶! [F] FOR EMP';
+        }
+        return '';
+      }
+
       if (!(this.currentLevel.obstacleConfig && this.currentLevel.obstacleConfig.isGuidedIntro)) {
         return '';
       }
@@ -1500,6 +1532,10 @@
         activeRouteMode: routeStatus.activeRouteMode,
         dangerousRoutesEnabled: Boolean(this.dangerousRoutesConfig.enabled),
         isChampionship: Boolean(this.championshipConfig.enabled),
+        isGrandFinale: Boolean(
+          this.championshipConfig && this.championshipConfig.isGrandFinale
+        ),
+        completionTheme: (this.currentLevel && this.currentLevel.completionTheme) || '',
         victoryActive: Boolean(this.victoryActive),
         failureReason:
           this.failureReason ||
