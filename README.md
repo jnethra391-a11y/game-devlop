@@ -22,7 +22,7 @@ A fast-paced HTML5 Canvas arcade racer built around a continuous **split-and-mer
 | **Steer Left / Right** | `←` / `→` or `A` / `D` | On-screen **◀ / ▶** buttons or tap/drag left/right half of canvas |
 | **Select Route (Before Split)** | `Q` / `E` or `1` / `2` | Top-bar **◀ LEFT** / **RIGHT ▶** buttons |
 | **Speed Boost** | Hold `Space` or `W` / `↑` | Hold on-screen **BOOST** button |
-| **EMP Override (Levels 2, 4–6)** | `F` | Top-bar **EMP [F]** button (costs `25` Energy) |
+| **EMP Override (Levels 2, 4–6)** | `F` | Top-bar **EMP [F]** button (costs `15` Energy in Lvl 2, `25` in Lvls 4–6) |
 | **Pause / Resume** | `P` or `Esc` | Top-bar **PAUSE** button |
 | **Mute / Unmute Audio** | `M` | Top-bar **AUDIO** button or **Settings** |
 
@@ -31,7 +31,7 @@ A fast-paced HTML5 Canvas arcade racer built around a continuous **split-and-mer
 ## Six Racing Sectors
 
 1. **Sector 01 // Track Intro:** Beginner-friendly guided tutorial introducing steering, split decisions, merges, and basic obstacles (`1500m`).
-2. **Sector 02 // Reactor Overpass:** Introduces environmental track switches, armed laser gates, a strict `80` Energy cap, and the EMP Pulse override (`2200m`).
+2. **Sector 02 // Reactor Overpass:** Beginner-friendly environmental stage with `5` lives (heart HUD), `120` Energy, wide track switches to disarm laser gates, periodic life recovery pickups, and EMP Pulse (`-15` Energy) (`2200m`).
 3. **Sector 03 // Hyper Velocity:** High base speed, shorter decision windows, faster splits/merges, intra-level speed escalation, pre-fork danger warnings, and up to `4.0x` route score multipliers (`2800m`).
 4. **Sector 04 // Dangerous Routes:** Complex 4-sequence routing featuring blocked forks, `[A]/[B]` switch combinations, pulsing trap zones, shimmering mirage bait coins, and asymmetrical risk-vs-reward lanes (`2600m`).
 5. **Sector 05 // Survival Endurance:** Limited `2` HP shields and tight `65` Energy cap with continuous dense hazard waves and scarce recovery opportunities (`3000m`).
