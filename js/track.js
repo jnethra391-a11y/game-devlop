@@ -50,6 +50,7 @@
       this._renderSliceTmp = {};
       this._backdropGrad = null;
       this._backdropGradCtx = null;
+      this._backdropTheme = null;
       this.level = SplitTrack.LevelRegistry.getByIndex(0);
 
       this.setLevel(this.level);
@@ -631,19 +632,40 @@
 
     _renderBackdropGrid(ctx) {
       ctx.save();
+      const theme = (this.level && this.level.theme) || 'neon';
 
-      if (!this._backdropGrad || this._backdropGradCtx !== ctx) {
+      if (
+        !this._backdropGrad ||
+        this._backdropGradCtx !== ctx ||
+        this._backdropTheme !== theme
+      ) {
         const bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
-        bgGrad.addColorStop(0, '#060a14');
-        bgGrad.addColorStop(0.5, '#0b1222');
-        bgGrad.addColorStop(1, '#070c18');
+        if (theme === 'forest') {
+          bgGrad.addColorStop(0, '#071a10');
+          bgGrad.addColorStop(0.5, '#0f2e1d');
+          bgGrad.addColorStop(1, '#081c12');
+        } else if (theme === 'finale') {
+          bgGrad.addColorStop(0, '#13092c');
+          bgGrad.addColorStop(0.5, '#21114d');
+          bgGrad.addColorStop(1, '#0c1328');
+        } else {
+          bgGrad.addColorStop(0, '#060a14');
+          bgGrad.addColorStop(0.5, '#0b1222');
+          bgGrad.addColorStop(1, '#070c18');
+        }
         this._backdropGrad = bgGrad;
         this._backdropGradCtx = ctx;
+        this._backdropTheme = theme;
       }
       ctx.fillStyle = this._backdropGrad;
       ctx.fillRect(0, 0, this.width, this.height);
 
-      ctx.strokeStyle = 'rgba(0, 229, 255, 0.045)';
+      ctx.strokeStyle =
+        theme === 'forest'
+          ? 'rgba(74, 222, 128, 0.055)'
+          : theme === 'finale'
+            ? 'rgba(251, 191, 36, 0.055)'
+            : 'rgba(0, 229, 255, 0.045)';
       ctx.lineWidth = 1;
       const cell = 48;
       const offsetY = this.distance % cell;
@@ -1142,22 +1164,94 @@
 
     _renderRoadsidePylons(ctx) {
       ctx.save();
+      const theme = (this.level && this.level.theme) || 'neon';
       const step = this.pylonSpacing;
       const startS = Math.floor(this.distance / step) * step;
       const endS = this.distance + this.height + step;
+      const finaleColors = ['#fbbf24', '#00e5ff', '#f472b6', '#4ade80'];
 
       for (let s = startS; s <= endS; s += step) {
         const slice = this.getSliceAtWorldS(s);
         const y = this.height - (s - this.distance);
+        const postIndex = Math.abs(Math.round(s / step));
 
-        ctx.fillStyle = 'rgba(0, 229, 255, 0.72)';
-        ctx.fillRect(slice.leftOuterX - 18, y, 10, 5);
+        if (theme === 'forest') {
+          this._drawPineTree(ctx, slice.leftOuterX - 48, y, postIndex % 2 === 0 ? 1 : 0.86);
+          this._drawPineTree(ctx, slice.rightOuterX + 48, y, postIndex % 2 === 1 ? 1 : 0.86);
+          if (slice.halfGap >= 82 && postIndex % 2 === 0) {
+            this._drawPineTree(ctx, slice.centerX, y, 0.78);
+          }
 
-        ctx.fillStyle = 'rgba(255, 77, 109, 0.72)';
-        ctx.fillRect(slice.rightOuterX + 8, y, 10, 5);
+          ctx.fillStyle = '#92400e';
+          ctx.fillRect(slice.leftOuterX - 18, y, 9, 5);
+          ctx.fillRect(slice.rightOuterX + 9, y, 9, 5);
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(slice.leftOuterX - 16, y + 1, 5, 2);
+          ctx.fillRect(slice.rightOuterX + 11, y + 1, 5, 2);
+        } else if (theme === 'finale') {
+          const cLeft = finaleColors[postIndex % finaleColors.length];
+          const cRight = finaleColors[(postIndex + 2) % finaleColors.length];
+          ctx.fillStyle = cLeft;
+          ctx.fillRect(slice.leftOuterX - 20, y, 12, 6);
+          ctx.fillStyle = cRight;
+          ctx.fillRect(slice.rightOuterX + 8, y, 12, 6);
+
+          // Colorful stadium pennant flags outside shoulders
+          ctx.fillStyle = cRight;
+          ctx.beginPath();
+          ctx.moveTo(slice.leftOuterX - 40, y - 8);
+          ctx.lineTo(slice.leftOuterX - 24, y - 2);
+          ctx.lineTo(slice.leftOuterX - 40, y + 4);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = cLeft;
+          ctx.beginPath();
+          ctx.moveTo(slice.rightOuterX + 40, y - 8);
+          ctx.lineTo(slice.rightOuterX + 24, y - 2);
+          ctx.lineTo(slice.rightOuterX + 40, y + 4);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillStyle = 'rgba(0, 229, 255, 0.72)';
+          ctx.fillRect(slice.leftOuterX - 18, y, 10, 5);
+
+          ctx.fillStyle = 'rgba(255, 77, 109, 0.72)';
+          ctx.fillRect(slice.rightOuterX + 8, y, 10, 5);
+        }
       }
 
       ctx.restore();
+    }
+
+    _drawPineTree(ctx, x, y, scale = 1) {
+      const r = 18 * scale;
+      // Ground shadow
+      ctx.fillStyle = 'rgba(4, 15, 9, 0.5)';
+      ctx.beginPath();
+      ctx.ellipse(x + 2, y + 4 * scale, r * 0.9, r * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Trunk
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(x - 3 * scale, y - 2 * scale, 6 * scale, 8 * scale);
+
+      // Lower & upper canopy layers
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 28 * scale);
+      ctx.lineTo(x - r, y - 2 * scale);
+      ctx.lineTo(x + r, y - 2 * scale);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 34 * scale);
+      ctx.lineTo(x - r * 0.72, y - 12 * scale);
+      ctx.lineTo(x + r * 0.72, y - 12 * scale);
+      ctx.closePath();
+      ctx.fill();
     }
   }
 

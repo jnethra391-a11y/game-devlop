@@ -26,11 +26,11 @@
         SplitTrack.LevelRegistry &&
         typeof SplitTrack.LevelRegistry.getAll === 'function'
           ? SplitTrack.LevelRegistry.getAll().length
-          : 6;
+          : 8;
 
       this.levelCount = Math.max(
         1,
-        Math.round(Number(options.levelCount) || registryCount || 6)
+        Math.round(Number(options.levelCount) || registryCount || 8)
       );
       this.saveKey = options.saveKey || SAVE_KEY;
       this.backupKey = options.backupKey || BACKUP_KEY;
